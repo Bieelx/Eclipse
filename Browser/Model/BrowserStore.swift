@@ -15,6 +15,8 @@ final class BrowserStore {
     var startPageFocusRequest = 0
     /// Direction of the last Space switch, so the sidebar slides the right way.
     var spaceSwitchEdge: Edge = .trailing
+    /// Non-nil while the sidebar's rename-folder prompt is up.
+    var folderToRename: TabFolder?
 
     @ObservationIgnored let delegate = WebViewDelegate()
     @ObservationIgnored private var recentlyClosed: [(spaceID: UUID, tab: TabState)] = []
@@ -137,8 +139,41 @@ final class BrowserStore {
     func place(_ tab: BrowserTab, in section: TabSection, at index: Int) {
         guard let space = space(of: tab) else { return }
         withAnimation(.snappy) {
-            for other in TabSection.allCases { space[keyPath: other.list].removeAll { $0.id == tab.id } }
+            detach(tab, from: space)
             space[keyPath: section.list].insert(tab, at: min(index, space[keyPath: section.list].count))
+        }
+    }
+
+    private func detach(_ tab: BrowserTab, from space: Space) {
+        for other in TabSection.allCases { space[keyPath: other.list].removeAll { $0.id == tab.id } }
+        for folder in space.folders { folder.tabs.removeAll { $0.id == tab.id } }
+    }
+
+    // MARK: Folders
+
+    /// Appends `tab` to `folder`, out of wherever it was; tabs never cross Spaces this way.
+    func place(_ tab: BrowserTab, in folder: TabFolder) {
+        guard let space = space(of: tab), space.folders.contains(where: { $0.id == folder.id }) else { return }
+        withAnimation(.snappy) {
+            detach(tab, from: space)
+            folder.tabs.append(tab)
+            folder.isOpen = true
+        }
+    }
+
+    /// Creates an empty folder in the active Space and asks for its name.
+    func newFolder() {
+        let folder = TabFolder(name: "New Folder")
+        withAnimation(.snappy) { activeSpace.folders.append(folder) }
+        folderToRename = folder
+    }
+
+    /// Deleting a folder keeps its tabs: they return to the top of the pinned rows.
+    func delete(_ folder: TabFolder) {
+        guard let space = spaces.first(where: { s in s.folders.contains { $0.id == folder.id } }) else { return }
+        withAnimation(.snappy) {
+            space.folders.removeAll { $0.id == folder.id }
+            space.pinnedTabs.insert(contentsOf: folder.tabs, at: 0)
         }
     }
 
