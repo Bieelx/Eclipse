@@ -9,6 +9,7 @@ struct CommandField: View {
     @State private var text = ""
     @State private var selection: TextSelection?
     @State private var highlighted = 0
+    @State private var showSiteSettings = false
 
     private var editing: Bool { store.commandMode != nil }
 
@@ -26,21 +27,48 @@ struct CommandField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Image(systemName: editing ? "magnifyingglass" : "lock.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .opacity(editing || store.selectedTab?.url?.scheme == "https" ? 1 : 0)
-                TextField("Search or enter address", text: $text, selection: $selection)
-                    .textFieldStyle(.plain)
-                    .focused($focused)
-                    .onSubmit(submit)
-                    .onKeyPress(.downArrow) { move(1) }
-                    .onKeyPress(.upArrow) { move(-1) }
-                    .onKeyPress(.escape) { cancel(); return .handled }
+                if editing || floating {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: floating ? 14 : 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .transition(.opacity)
+                }
+                if editing {
+                    TextField("Search or type a URL", text: $text, selection: $selection)
+                        .textFieldStyle(.plain)
+                        .focused($focused)
+                        .onSubmit(submit)
+                        .onKeyPress(.downArrow) { move(1) }
+                        .onKeyPress(.upArrow) { move(-1) }
+                        .onKeyPress(.escape) { cancel(); return .handled }
+                } else {
+                    // Plain text until clicked, so the window never auto-focuses the sidebar field.
+                    Text(text.isEmpty ? "New Tab" : text)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .foregroundStyle(text.isEmpty ? .secondary : .primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { store.commandMode = .navigate }
+                }
+                if !floating, !editing, let tab = store.selectedTab, tab.url != nil {
+                    Button { showSiteSettings.toggle() } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Site Settings")
+                    .popover(isPresented: $showSiteSettings, arrowEdge: .bottom) { SiteSettingsPopover(tab: tab) }
+                }
             }
-            .font(.system(size: floating ? 16 : 13))
-            .padding(.horizontal, 10)
-            .frame(height: floating ? 44 : 32)
+            .font(.system(size: floating ? 16 : 13, weight: .medium))
+            .padding(.leading, floating ? 16 : 12)
+            .padding(.trailing, floating ? 16 : 6)
+            .frame(height: floating ? 48 : 36)
+            .animation(.snappy(duration: 0.2), value: editing)
 
             if !matches.isEmpty || (editing && floating && !text.isEmpty) {
                 VStack(spacing: 2) {
@@ -54,7 +82,8 @@ struct CommandField: View {
                 .padding([.horizontal, .bottom], 6)
             }
         }
-        .glassEffect(.regular, in: .rect(cornerRadius: floating ? 16 : 10))
+        .glassEffect(.regular, in: .rect(cornerRadius: floating ? 18 : 12, style: .continuous))
+        .padding(.trailing, floating ? 0 : 6)
         .onAppear { if editing { beginEditing() } else { showCurrent() } }
         .onChange(of: store.commandMode) { _, mode in
             if mode == nil {
@@ -65,7 +94,6 @@ struct CommandField: View {
             }
         }
         .onChange(of: focused) { _, isFocused in
-            if isFocused, !editing { store.commandMode = .navigate }
             if !isFocused, editing { store.commandMode = nil }
         }
         .onChange(of: store.selectedTab?.url) { if !editing { showCurrent() } }
@@ -88,9 +116,10 @@ struct CommandField: View {
     }
 
     private func beginEditing() {
-        text = store.commandMode == .newTab ? "" : (store.selectedTab?.url?.absoluteString ?? "")
+        text = store.selectedTab?.url?.absoluteString ?? ""
         selection = TextSelection(range: text.startIndex..<text.endIndex)
-        focused = true
+        // The field is created by this same state change; focus it once it exists.
+        DispatchQueue.main.async { focused = true }
     }
 
     private func showCurrent() {

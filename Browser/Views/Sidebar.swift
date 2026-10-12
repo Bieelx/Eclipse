@@ -6,18 +6,16 @@ struct Sidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            NavigationButtons()
-                .frame(height: 28)
-                .padding(.leading, 72) // room for the traffic lights
+            TopBar()
             CommandField(floating: false)
             SpaceTabs(space: store.activeSpace)
                 .id(store.activeSpaceID)
                 .transition(reduceMotion ? AnyTransition.opacity : .push(from: store.spaceSwitchEdge))
-            SpaceBar()
+            BottomBar()
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 6)
-        .padding(.bottom, 10)
+        .padding(.leading, Theme.windowInset)
+        .padding(.trailing, 2)
+        .padding(.bottom, Theme.windowInset + 2)
         .clipped()
         .background(SpaceSwipe { store.switchSpace(by: $0) })
     }
@@ -84,36 +82,34 @@ struct SpaceSwipe: NSViewRepresentable {
     }
 }
 
-struct NavigationButtons: View {
+/// Traffic-light row: sidebar toggle on the left, navigation on the right, all round glass.
+struct TopBar: View {
     @Environment(BrowserStore.self) private var store
 
     var body: some View {
         let tab = store.selectedTab
-        HStack(spacing: 2) {
-            Spacer()
-            iconButton("chevron.left", "Back") { tab?.webView?.goBack() }
+        HStack(spacing: 6) {
+            Color.clear.frame(width: 64) // the window's traffic lights sit here
+            GlassCircleButton(symbol: "sidebar.left", label: "Hide Sidebar") {
+                withAnimation(.snappy(duration: 0.3)) { store.isSidebarVisible = false }
+            }
+            Spacer(minLength: 0)
+            GlassCircleButton(symbol: "chevron.left", label: "Back") { tab?.webView?.goBack() }
                 .disabled(tab?.canGoBack != true)
-            iconButton("chevron.right", "Forward") { tab?.webView?.goForward() }
-                .disabled(tab?.canGoForward != true)
+            if tab?.canGoForward == true {
+                GlassCircleButton(symbol: "chevron.right", label: "Forward") { tab?.webView?.goForward() }
+                    .transition(.scale.combined(with: .opacity))
+            }
             if tab?.isLoading == true {
-                iconButton("xmark", "Stop") { tab?.webView?.stopLoading() }
+                GlassCircleButton(symbol: "xmark", label: "Stop") { tab?.webView?.stopLoading() }
             } else {
-                iconButton("arrow.clockwise", "Reload") { tab?.webView?.reload() }
-                    .disabled(tab == nil)
+                GlassCircleButton(symbol: "arrow.clockwise", label: "Reload") { tab?.webView?.reload() }
+                    .disabled(tab?.isLoaded != true)
             }
         }
-    }
-
-    private func iconButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium))
-                .frame(width: 28, height: 28)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        .help(label)
-        .accessibilityLabel(label)
+        .frame(height: 34)
+        .padding(.top, 1)
+        .animation(.snappy(duration: 0.2), value: tab?.canGoForward)
     }
 }
 
@@ -126,7 +122,8 @@ struct SpaceTabs: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !space.essentials.isEmpty {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 6)], spacing: 6) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: essentialColumns),
+                          spacing: 6) {
                     ForEach(space.essentials) { tab in EssentialTile(tab: tab, space: space) }
                 }
                 .tabDrop(store) { store.place($0, in: .essentials, at: .max) } // gaps between tiles append
@@ -148,18 +145,10 @@ struct SpaceTabs: View {
                 }
                 Section {
                     if !space.pinnedTabs.isEmpty {
-                        Divider().padding(.horizontal, 6).padding(.vertical, 3).sidebarRow()
+                        Rectangle().fill(.primary.opacity(0.1)).frame(height: 1)
+                            .padding(.horizontal, 4).padding(.vertical, 6).sidebarRow()
                     }
-                    Button { store.commandMode = .newTab } label: {
-                        Label("New Tab", systemImage: "plus")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 10)
-                            .frame(height: 30)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-                    .sidebarRow()
+                    NewTabRow().sidebarRow()
                     ForEach(space.tabs) { tab in row(tab) }
                         .onMove { store.moveTabs(in: .tabs, from: $0, to: $1) }
                         .dropDestination(for: String.self) { drop($0, in: .tabs, at: $1) }
@@ -170,6 +159,15 @@ struct SpaceTabs: View {
             .animation(.snappy(duration: 0.25), value: space.allTabs.map(\.id))
         }
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// One wide tile alone, two side by side, then three or four per row as the set grows.
+    private var essentialColumns: Int {
+        switch space.essentials.count {
+        case ...2: max(1, space.essentials.count)
+        case 3, 5, 6, 9: 3
+        default: 4
+        }
     }
 
     private func row(_ tab: BrowserTab) -> some View {
@@ -251,37 +249,57 @@ struct TabRow: View {
     var body: some View {
         let selected = space.selectedTabID == tab.id
         let pinned = space.section(of: tab) != .tabs
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             TabIcon(tab: tab, hue: space.hue, size: 16)
-                .opacity(pinned && !tab.isLoaded && !selected ? 0.6 : 1)
+                .opacity(pinned && !tab.isLoaded && !selected ? 0.55 : 1)
             Text(tab.displayTitle)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .foregroundStyle(selected ? .primary : .secondary)
             Spacer(minLength: 0)
             if hovering || selected {
                 Button { store.close(tab) } label: {
-                    Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
-                        .frame(width: 18, height: 18)
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
                 .help(pinned ? "Unload Tab" : "Close Tab")
+                .transition(.opacity)
             }
         }
-        .font(.system(size: 13))
-        .padding(.horizontal, 10)
-        .frame(height: 32)
-        .background {
-            if selected {
-                RoundedRectangle(cornerRadius: 9).fill(.background.opacity(0.55))
-                    .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
-            } else if hovering {
-                RoundedRectangle(cornerRadius: 9).fill(.primary.opacity(0.06))
-            }
-        }
+        .font(.system(size: 13, weight: selected ? .medium : .regular))
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .frame(height: Theme.rowHeight)
+        .background { RowPlate(selected: selected, hovering: hovering) }
         .contentShape(Rectangle())
         .onTapGesture { store.select(tab) }
         .onHover { hovering = $0 }
         .contextMenu { TabMenu(tab: tab) }
+    }
+}
+
+/// "New Tab" styled as a row, so it lines up with the tabs below it.
+struct NewTabRow: View {
+    @Environment(BrowserStore.self) private var store
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "plus").font(.system(size: 13, weight: .medium)).frame(width: 16)
+            Text("New Tab")
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 13))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 10)
+        .frame(height: Theme.rowHeight)
+        .background { RowPlate(selected: false, hovering: hovering) }
+        .contentShape(Rectangle())
+        .onTapGesture { store.newTab() }
+        .onHover { hovering = $0 }
     }
 }
 
@@ -290,21 +308,26 @@ struct EssentialTile: View {
     let tab: BrowserTab
     let space: Space
     @State private var targeted = false
+    @State private var hovering = false
 
     var body: some View {
         let selected = space.selectedTabID == tab.id
-        TabIcon(tab: tab, hue: space.hue, size: 20)
+        TabIcon(tab: tab, hue: space.hue, size: 18)
+            .opacity(!tab.isLoaded && !selected ? 0.7 : 1)
             .frame(maxWidth: .infinity)
-            .frame(height: 44)
-            .opacity(!tab.isLoaded && !selected ? 0.6 : 1)
+            .frame(height: Theme.tileHeight)
             .background {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(selected ? AnyShapeStyle(.background.opacity(0.6)) : AnyShapeStyle(.primary.opacity(0.06)))
+                ZStack {
+                    RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous).fill(.white.opacity(0.07))
+                    RowPlate(selected: selected, hovering: hovering, radius: Theme.tileRadius)
+                }
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentColor, lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous)
+                    .strokeBorder(Theme.accent(space.hue), lineWidth: 1.5)
                     .opacity(targeted ? 1 : 0)
             }
+            .onHover { hovering = $0 }
             .animation(.snappy(duration: 0.2), value: targeted)
             .contentShape(Rectangle())
             .onTapGesture { store.select(tab) }
@@ -330,6 +353,11 @@ struct TabIcon: View {
                 Image(nsImage: favicon)
                     .resizable()
                     .interpolation(.high)
+                    .frame(width: size, height: size)
+            } else if tab.url == nil {
+                Image(systemName: "sparkle")
+                    .font(.system(size: size * 0.8, weight: .medium))
+                    .foregroundStyle(.secondary)
                     .frame(width: size, height: size)
             } else {
                 let letter = (tab.url?.host()?.replacing(/^www\./, with: "") ?? tab.displayTitle).prefix(1).uppercased()
@@ -375,45 +403,78 @@ struct TabMenu: View {
     }
 }
 
-struct SpaceBar: View {
+/// Space menu on the left, Space dots in a glass capsule, downloads on the right.
+struct BottomBar: View {
     @Environment(BrowserStore.self) private var store
     @State private var renaming: Space?
     @State private var newName = ""
+    @State private var showDownloads = false
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text(store.activeSpace.name)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer()
-            ForEach(store.spaces) { space in
-                let active = space.id == store.activeSpaceID
-                Circle()
-                    .fill(Color(hue: space.hue, saturation: 0.6, brightness: 0.85))
-                    .frame(width: active ? 9 : 7, height: active ? 9 : 7)
-                    .opacity(active ? 1 : 0.5)
-                    .frame(width: 16, height: 20)
-                    .contentShape(Rectangle())
-                    .onTapGesture { store.switchSpace(to: space) }
-                    .help(space.name)
-                    .contextMenu {
-                        Button("Rename…") { newName = space.name; renaming = space }
-                        Button("Delete Space", role: .destructive) { store.delete(space) }
-                            .disabled(store.spaces.count == 1)
-                    }
+        let space = store.activeSpace
+        HStack(spacing: 0) {
+            Menu {
+                Text(space.name)
+                Button("Rename Space…") { newName = space.name; renaming = space }
+                Button("New Space") { store.addSpace() }
+                Divider()
+                Button("Import from Zen…") { store.importFromZen() }
+                Divider()
+                Button("Delete Space", role: .destructive) { store.delete(space) }
+                    .disabled(store.spaces.count == 1)
+            } label: {
+                Text(space.name.prefix(1).uppercased())
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .frame(width: Theme.controlSize - 6, height: Theme.controlSize - 6)
+                    .background(Theme.accent(space.hue).gradient, in: .circle)
+                    .frame(width: Theme.controlSize, height: Theme.controlSize)
             }
-            Button { store.addSpace() } label: {
-                Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).frame(width: 20, height: 20)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .help(space.name)
+
+            Spacer(minLength: 8)
+            SpaceDots()
+            Spacer(minLength: 8)
+
+            GlassCircleButton(symbol: Downloads.shared.hasActive ? "arrow.down.circle.dotted" : "arrow.down",
+                              label: "Downloads", tint: Downloads.shared.hasActive ? Theme.accent(space.hue) : nil) {
+                showDownloads.toggle()
             }
-            .buttonStyle(.borderless)
-            .help("New Space")
+            .popover(isPresented: $showDownloads, arrowEdge: .top) { DownloadsPopover() }
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 2)
         .alert("Rename Space", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $newName)
             Button("Rename") { if !newName.isEmpty { renaming?.name = newName } }
             Button("Cancel", role: .cancel) {}
         }
+    }
+}
+
+struct SpaceDots: View {
+    @Environment(BrowserStore.self) private var store
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(store.spaces) { space in
+                let active = space.id == store.activeSpaceID
+                Circle()
+                    .fill(.primary.opacity(active ? 0.95 : 0.35))
+                    .frame(width: 6, height: 6)
+                    .scaleEffect(active ? 1.15 : 1)
+                    .frame(width: 14, height: 22)
+                    .contentShape(Rectangle())
+                    .onTapGesture { store.switchSpace(to: space) }
+                    .help(space.name)
+            }
+        }
+        .padding(.horizontal, 6)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .animation(.snappy(duration: 0.25), value: store.activeSpaceID)
+        .contextMenu { Button("New Space") { store.addSpace() } }
     }
 }

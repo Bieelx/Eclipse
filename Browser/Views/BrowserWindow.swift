@@ -3,7 +3,8 @@ import WebKit
 
 struct BrowserWindow: View {
     @Environment(BrowserStore.self) private var store
-    @AppStorage("sidebarWidth") private var sidebarWidth = 260.0
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage("sidebarWidth") private var sidebarWidth = 268.0
 
     var body: some View {
         HStack(spacing: 0) {
@@ -14,9 +15,9 @@ struct BrowserWindow: View {
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
             ContentPanel()
-                .padding(.vertical, 8)
-                .padding(.trailing, 8)
-                .padding(.leading, store.isSidebarVisible ? 0 : 8)
+                .padding(.vertical, Theme.windowInset)
+                .padding(.trailing, Theme.windowInset)
+                .padding(.leading, store.isSidebarVisible ? 2 : Theme.windowInset)
         }
         .overlay(alignment: .top) {
             // Focus mode: the command field floats over the page instead of living in the sidebar.
@@ -30,11 +31,13 @@ struct BrowserWindow: View {
         .animation(.snappy(duration: 0.22), value: store.commandMode != nil)
         .background(TrafficLights(hidden: !store.isSidebarVisible))
         .containerBackground(for: .window) {
+            // Frosted window with the Space's gradient washed over it; the hue animates on Space switch.
             ZStack {
-                Rectangle().fill(.thinMaterial)
-                Color(hue: store.activeSpace.hue, saturation: 0.45, brightness: 0.75).opacity(0.22)
+                Rectangle().fill(.ultraThinMaterial)
+                Theme.windowGradient(hue: store.activeSpace.hue, dark: scheme == .dark)
+                    .opacity(scheme == .dark ? 0.6 : 0.35)
             }
-            .animation(.easeInOut(duration: 0.35), value: store.activeSpace.hue)
+            .animation(.easeInOut(duration: 0.4), value: store.activeSpace.hue)
         }
         .ignoresSafeArea()
     }
@@ -45,7 +48,7 @@ struct ContentPanel: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            if let tab = store.selectedTab {
+            if let tab = store.selectedTab, tab.url != nil || tab.isLoaded {
                 WebViewHost(tab: tab, configuration: store.activeSpace.configuration, delegate: store.delegate,
                             takeFocus: store.commandMode == nil)
                 LoadingBar(tab: tab, hue: store.activeSpace.hue)
@@ -53,11 +56,16 @@ struct ContentPanel: View {
                 StartPage()
             }
         }
-        .clipShape(.rect(cornerRadius: 10))
+        .clipShape(.rect(cornerRadius: Theme.panelRadius, style: .continuous))
         // Shadow on a static shape, not on the hosted web view, so page scrolling never re-renders it.
         .background {
-            RoundedRectangle(cornerRadius: 10).fill(.background)
-                .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+            RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous).fill(.background)
+                .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous)
+                .strokeBorder(.white.opacity(0.08), lineWidth: 0.75)
+                .allowsHitTesting(false)
         }
     }
 }
@@ -72,7 +80,8 @@ struct WebViewHost: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
         container.wantsLayer = true
-        container.layer?.cornerRadius = 10
+        container.layer?.cornerRadius = Theme.panelRadius
+        container.layer?.cornerCurve = .continuous
         container.layer?.masksToBounds = true
         return container
     }
@@ -107,14 +116,39 @@ struct LoadingBar: View {
     }
 }
 
+/// Blank tab: a single glass search field in the middle of the page.
 struct StartPage: View {
+    @Environment(BrowserStore.self) private var store
+    @Environment(\.colorScheme) private var scheme
+    @FocusState private var focused: Bool
+    @State private var text = ""
+
     var body: some View {
-        VStack(spacing: 8) {
-            Text("⌘T").font(.system(size: 28, weight: .semibold, design: .rounded))
-            Text("Open a tab").foregroundStyle(.secondary)
+        HStack(spacing: 12) {
+            Image(systemName: "plus")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(.secondary)
+            TextField("Search or type a URL", text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 17))
+                .focused($focused)
+                .onSubmit { store.submit(text) }
         }
-        .foregroundStyle(.tertiary)
+        .padding(.horizontal, 20)
+        .frame(height: 54)
+        .frame(maxWidth: 560)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 40)
+        .offset(y: -40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            // Faint echo of the Space colour so the empty page doesn't read as a dead grey slab.
+            RadialGradient(colors: [Theme.accent(store.activeSpace.hue).opacity(scheme == .dark ? 0.10 : 0.12), .clear],
+                           center: .center, startRadius: 0, endRadius: 520)
+        }
+        .onAppear { focused = store.commandMode == nil }
+        .onChange(of: store.startPageFocusRequest) { focused = true }
+        .onChange(of: store.selectedTab?.id) { text = ""; focused = store.commandMode == nil }
     }
 }
 

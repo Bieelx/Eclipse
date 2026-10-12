@@ -2,7 +2,7 @@ import SwiftUI
 import Observation
 import WebKit
 
-enum CommandMode { case navigate, newTab }
+enum CommandMode { case navigate }
 
 @Observable
 final class BrowserStore {
@@ -11,6 +11,8 @@ final class BrowserStore {
     var isSidebarVisible: Bool
     /// Non-nil while the command field is open; tells it whether Enter navigates or opens a tab.
     var commandMode: CommandMode?
+    /// Bumped to put the keyboard back in the start page's search field.
+    var startPageFocusRequest = 0
     /// Direction of the last Space switch, so the sidebar slides the right way.
     var spaceSwitchEdge: Edge = .trailing
 
@@ -45,13 +47,23 @@ final class BrowserStore {
 
     func submit(_ text: String) {
         guard let url = AddressInput.url(for: text) else { return }
-        if commandMode == .newTab || selectedTab == nil {
+        if selectedTab == nil {
             insert(BrowserTab(url: url), after: nil, select: true)
         } else {
             selectedTab?.load(url)
         }
         commandMode = nil
         focusWebView()
+    }
+
+    /// Cmd+T: a blank tab whose start page holds the search field; an already blank tab is reused.
+    func newTab() {
+        commandMode = nil
+        if let tab = selectedTab, tab.url == nil {
+            startPageFocusRequest += 1
+        } else {
+            insert(BrowserTab(url: nil), after: nil, select: true)
+        }
     }
 
     func focusWebView() {

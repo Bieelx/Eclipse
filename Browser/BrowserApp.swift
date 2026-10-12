@@ -21,7 +21,7 @@ struct BrowserCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Tab") { store.commandMode = .newTab }.keyboardShortcut("t")
+            Button("New Tab") { store.newTab() }.keyboardShortcut("t")
             Button("Open Location") { store.commandMode = .navigate }.keyboardShortcut("l")
             Button("Reopen Closed Tab") { store.reopenClosedTab() }.keyboardShortcut("t", modifiers: [.command, .shift])
             Divider()
