@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import WebKit
 
@@ -60,7 +61,23 @@ final class Space: Identifiable {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: id)
         configuration.preferences.isElementFullscreenEnabled = true
+        configuration.preferences.isFraudulentWebsiteWarningEnabled = true
+        // macOS defaults to true: any script could open tabs. Like Safari, popups now need a user click.
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.upgradeKnownHostsToHTTPS = true
+        // Popups inherit this: WebKit hands createWebViewWith a copy of the opener's configuration.
+        configuration.applicationNameForUserAgent = Self.safariUserAgentSuffix
         return configuration
+    }()
+
+    /// Without Safari's suffix, Google and Microsoft sign-in treat the page as an embedded web view
+    /// and refuse it. Tracks the installed Safari so the full user agent matches it exactly.
+    static let safariUserAgentSuffix: String = {
+        let info = NSDictionary(contentsOfFile: "/Applications/Safari.app/Contents/Info.plist")
+        let parts = ((info?["CFBundleShortVersionString"] as? String) ?? "").split(separator: ".").map(String.init)
+        // Safari reports major.minor ("27.0.1" -> "27.0").
+        let version = parts.first.flatMap(Int.init) == nil ? "26.0" : "\(parts[0]).\(parts.count > 1 ? parts[1] : "0")"
+        return "Version/\(version) Safari/605.1.15"
     }()
 
     /// Sidebar order: Essentials, folder contents, loose pins, regular tabs.

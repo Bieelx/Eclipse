@@ -66,7 +66,7 @@ nonisolated enum SessionFile {
             // Never silently overwrite an unreadable session: set it aside for recovery.
             let backup = url.deletingPathExtension().appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970)).json")
             try? FileManager.default.moveItem(at: url, to: backup)
-            NSLog("Session unreadable, moved to \(backup.path)")
+            NSLog("%@", "Session unreadable, moved to \(backup.path)")
             return nil
         }
         return session
@@ -74,12 +74,16 @@ nonisolated enum SessionFile {
 
     static func write(_ session: SessionSnapshot, to url: URL = url) {
         do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let fm = FileManager.default
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                   attributes: [.posixPermissions: 0o700])
             let encoder = JSONEncoder()
             // Atomic write: a crash mid-save never leaves a truncated session behind.
             try encoder.encode(session).write(to: url, options: .atomic)
+            // Owner-only: saved URLs can carry login tokens.
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         } catch {
-            NSLog("Session save failed: \(error)")
+            NSLog("%@", "Session save failed: \(error)")
         }
     }
 }

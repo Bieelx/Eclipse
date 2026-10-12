@@ -106,8 +106,10 @@ final class BrowserStore {
         space.tabs.remove(at: i)
         tab.unload()
         if space.selectedTabID == tab.id {
+            // A closing popup (e.g. a sign-in window) hands focus back to the page that opened it.
+            let opener = space.allTabs.first { $0.id == tab.openerID }
             let neighbor = space.tabs.indices.contains(i) ? space.tabs[i] : space.tabs.last
-            space.selectedTabID = neighbor?.id
+            space.selectedTabID = (opener ?? neighbor)?.id
         }
     }
 
@@ -245,7 +247,7 @@ final class BrowserStore {
             for delay in [1, 5] {
                 try? await Task.sleep(for: .seconds(delay))
                 do { return try await WKWebsiteDataStore.remove(forIdentifier: id) }
-                catch { NSLog("Removing data store for deleted Space \(id) failed: \(error)") }
+                catch { NSLog("%@", "Removing data store for deleted Space \(id) failed: \(error)") }
             }
         }
     }

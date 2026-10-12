@@ -77,8 +77,11 @@ enum Favicons {
         guard let (data, response) = try? await session.data(from: url), data.count < 2_000_000,
               (response as? HTTPURLResponse).map({ 200..<300 ~= $0.statusCode }) ?? true,
               let png = thumbnail(data) else { return nil }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Owner-only: file names list the hosts visited.
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
         try? png.write(to: file(for: host), options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file(for: host).path)
         return png
     }
 
