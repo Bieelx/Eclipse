@@ -1,0 +1,98 @@
+// Runnable check for ZenImport against a synthetic fixture. Run: ./scripts/check-zen.sh
+// With a path (./scripts/check-zen.sh <file.jsonlz4>) it decodes that file and prints counts only.
+import Compression
+import Foundation
+
+/// mozLz4 with a literal-only LZ4 block: one sequence, no match. Independent of Apple's encoder.
+func literalMozLz4(_ payload: Data) -> Data {
+    var out = Data("mozLz40\0".utf8)
+    withUnsafeBytes(of: UInt32(payload.count).littleEndian) { out.append(contentsOf: $0) }
+    var n = payload.count
+    out.append(UInt8(min(n, 15) << 4))
+    if n >= 15 {
+        n -= 15
+        while n >= 255 { out.append(255); n -= 255 }
+        out.append(UInt8(n))
+    }
+    return out + payload
+}
+
+/// mozLz4 using Apple's LZ4 raw encoder, which emits real back-references.
+func appleMozLz4(_ payload: Data) -> Data {
+    let src = [UInt8](payload)
+    var dst = [UInt8](repeating: 0, count: src.count + src.count / 200 + 64)
+    let n = compression_encode_buffer(&dst, dst.count, src, src.count, nil, COMPRESSION_LZ4_RAW)
+    precondition(n > 0, "encode failed")
+    var out = Data("mozLz40\0".utf8)
+    withUnsafeBytes(of: UInt32(src.count).littleEndian) { out.append(contentsOf: $0) }
+    return out + dst.prefix(n)
+}
+
+func expect<T: Equatable>(_ got: T, _ want: T, _ what: String) {
+    precondition(got == want, "\(what): expected \(want), got \(got)")
+}
+
+func urls(_ tabs: [TabState]) -> [String] { tabs.map { $0.url?.absoluteString ?? "nil" } }
+
+@main struct Check {
+    static func main() throws {
+        let args = CommandLine.arguments
+        if args.count > 1 {
+            let r = try ZenImport.spaces(fromJSON: ZenImport.decodeMozLz4(Data(contentsOf: URL(filePath: args[1]))))
+            print(r.summary)
+            for (i, s) in r.spaces.enumerated() {
+                print("space \(i + 1): pinned \(s.pinned.count), tabs \(s.tabs.count), selected \(s.selectedTabID != nil)")
+            }
+            return
+        }
+
+        let fixture = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "fixtures/zen-sessions.json")
+        let json = try Data(contentsOf: fixture)
+
+        // Decoding: both encoders, plus bad input.
+        expect(try ZenImport.decodeMozLz4(literalMozLz4(json)), json, "literal-only block")
+        let repetitive = Data(String(repeating: "{\"url\":\"https://a.example/\"},", count: 500).utf8)
+        expect(try ZenImport.decodeMozLz4(appleMozLz4(repetitive)), repetitive, "block with matches")
+        precondition((try? ZenImport.decodeMozLz4(Data("notmozlz4data".utf8))) == nil, "bad magic accepted")
+        var wrongSize = literalMozLz4(json)
+        wrongSize[8] &+= 1
+        precondition((try? ZenImport.decodeMozLz4(wrongSize)) == nil, "size mismatch accepted")
+
+        // Locating + loading through a fake Zen root.
+        let root = FileManager.default.temporaryDirectory.appending(path: "check-zen-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let profile = root.appending(path: "Profiles/abc.Default (release)")
+        try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+        try literalMozLz4(json).write(to: profile.appending(path: "zen-sessions.jsonlz4"))
+        try "[ABC]\nDefault=Profiles/missing\n\n[DEF]\nDefault=Profiles/abc.Default (release)\nLocked=1\n"
+            .write(to: root.appending(path: "installs.ini"), atomically: true, encoding: .utf8)
+        expect(ZenImport.activeProfile(root: root)?.standardizedFileURL.path, profile.standardizedFileURL.path, "profile")
+        let r = try ZenImport.load(profile: profile)
+
+        // Mapping.
+        expect(r.summary, ZenImport.Summary(spaces: 3, essentials: 3, pinned: 2, tabs: 3, skipped: 4), "summary")
+        let (work, unnamed, legacy) = (r.spaces[0], r.spaces[1], r.spaces[2])
+        expect(r.spaces.map(\.name), ["Work", "Zen 2", "Legacy"], "names")
+        expect(Set(r.spaces.map(\.id)).count, 3, "fresh ids")
+        expect(work.hue, 0, "red hue")
+        precondition(abs(unnamed.hue - 0.218) < 0.0001, "fallback hue \(unnamed.hue)")
+        precondition(abs(legacy.hue - 1.0 / 3) < 0.0001, "hex hue \(legacy.hue)")
+        expect(urls(work.pinned), ["https://global-one.example/", "https://work-essential.example/",
+                                   "https://global-two.example/", "https://pin-home.example/",
+                                   "http://renamed.example/"], "work pins")
+        expect(work.pinned.map(\.title), ["Global One", "Work Essential", "Global Two", "Pin Home", "Renamed"], "titles")
+        expect(urls(work.tabs), ["https://current.example/", "https://orphan.example/"], "work tabs")
+        expect(work.selectedTabID, work.tabs[0].id, "active tab")
+        expect(urls(unnamed.pinned), ["https://global-one.example/", "https://global-two.example/"], "copied essentials")
+        expect(urls(unnamed.tabs), ["https://home-tab.example/"], "second space tabs")
+        expect(urls(legacy.pinned), urls(unnamed.pinned), "copied essentials")
+        expect(legacy.tabs.count, 0, "legacy tabs")
+        let ids = r.spaces.flatMap { $0.pinned + $0.tabs }.map(\.id)
+        expect(Set(ids).count, ids.count, "unique tab ids")
+
+        // Sessionstore fallback shape: Zen data nested in windows[0].
+        let wrapped = try JSONSerialization.data(withJSONObject: ["windows": [JSONSerialization.jsonObject(with: json)]])
+        expect(try ZenImport.spaces(fromJSON: wrapped).summary, r.summary, "windows[0] fallback")
+        print("zen import checks passed")
+    }
+}

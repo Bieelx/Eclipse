@@ -30,6 +30,9 @@ struct BrowserCommands: Commands {
             Divider()
             Button("Close Tab") { store.closeSelectedTab() }.keyboardShortcut("w")
         }
+        CommandGroup(replacing: .importExport) {
+            Button("Import from Zen…") { store.importFromZen() }
+        }
         CommandMenu("Tab") {
             Button("Back") { store.selectedTab?.webView?.goBack() }.keyboardShortcut("[")
             Button("Forward") { store.selectedTab?.webView?.goForward() }.keyboardShortcut("]")
