@@ -57,6 +57,12 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         return await panel.beginSheetModal(for: window) == .alertFirstButtonReturn ? field.stringValue : nil
     }
 
+    /// Stored per-host choices answer directly; anything undecided falls back to WebKit's own prompt.
+    func webView(_ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
+                 initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
+        SitePermissions.shared.permission(for: type, host: origin.host.lowercased())
+    }
+
     private func alert(_ message: String, host: String?, buttons: [String]) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = host ?? "This page says"
@@ -91,7 +97,14 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         download.delegate = Downloads.shared
     }
 
+    // Zoom is reapplied at commit so the page draws at its size, and again at finish in case
+    // a same-document navigation changed host without a commit.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        SitePermissions.shared.applyZoom(to: webView)
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        SitePermissions.shared.applyZoom(to: webView)
         guard let store else { return }
         Task { await Favicons.refresh(webView, in: store) }
     }
