@@ -1,14 +1,32 @@
 # Personal WebKit Browser — Agent Handoff
 
-Last updated: 2026-10-12, after the user requested a context handoff.
+Last updated: 2026-10-12 (Claude Code session, MVP built).
 
 ## Current state — read this first
 
-Phase 0 has a working, buildable diagnostic app and recorded findings. **The browser MVP has not been implemented.**
+Last session (Claude Code, 2026-10-12) built the **Phase 1 MVP** in the `Browser` target. Apple Passwords stays **unresolved** (user: “Avançar no MVP; manter Senhas pendente”; later: “se travar na parte das senhas, siga em frente”). No private APIs.
 
-The user explicitly chose: **“Avançar no MVP; manter Senhas pendente.”** Proceed with Phase 1 without asking for permission again. Keep Apple Passwords integration visibly documented as unresolved. Do not introduce private APIs without asking.
+The user asked for subagents: work was split across parallel subagents in git worktrees (`.claude/worktrees/`, gitignored), merged into `main` after build checks.
 
-The last action before this handoff was checking the completed diagnostic run and saving this document. No PasswordProbe, fixture server, or check-probe process was found running at handoff.
+### Browser target (`Browser/`, synchronized folder — new files need no pbxproj edit)
+- `BrowserApp.swift`: single `Window` scene, hidden title bar, menus/shortcuts (see README).
+- `Model/BrowserStore.swift`: Spaces, selection, tabs, pins, Space delete (removes data store after release, with retry), recently-closed stack, idle unloading (30 min, skips media/capture), debounced JSON save via `withObservationTracking`, save on quit.
+- `Model/BrowserTab.swift`: observable tab; WKWebView created lazily (`loadedWebView`) and `unload()`ed to free its process. KVO for title/url/loading/progress/back/forward.
+- `Model/Space.swift`: per-Space `WKWebsiteDataStore(forIdentifier:)` (isolated cookies/logins).
+- `Model/WebViewDelegate.swift`: popups → tabs, ⌘/middle-click → background tab, sheet-based JS dialogs/file picker (hidden tabs get defaults), downloads to ~/Downloads, crash handling.
+- `Model/Session.swift` (pure structs + `SessionFile`), `Session+Live.swift` (bridges). Unreadable session is moved aside as `session.unreadable-<ts>.json`, never overwritten.
+- `Model/AddressInput.swift`: text → URL or Google search. Check: `scripts/check-address.sh`.
+- `Model/Favicons.swift`: favicon fetch after load, memory + `~/Library/Caches/Browser/favicons` cache; lazy tabs read cache only.
+- `Model/ZenImport.swift`, `BrowserStore+ZenImport.swift`: File > Import from Zen… (Spaces/Essentials/pins/open tabs, append-only). Check: `scripts/check-zen.sh`. See `docs/zen-migration.md`.
+- `Views/`: `BrowserWindow` (sidebar + rounded content panel, focus mode, floating command field, resize handle with persisted width), `Sidebar` (nav buttons, command field, pinned tiles, tab list, Space bar, trackpad swipe between Spaces, drag-to-pin), `CommandField` (address/search/open-tab switcher, glassEffect).
+
+### Verified
+- `./scripts/build.sh` BUILD SUCCEEDED; both check scripts pass.
+- Launch smoke (seeded session.json): selected tab loaded lazily and its real title was persisted; unselected pinned tab created no web view. Corrupt session was set aside.
+- **Not verified by hand** (no screen-recording/accessibility permission for agents): visual look, glass, drag & drop, swipe, focus behavior, dialogs. User must try these.
+
+### In progress at handoff
+- Subagent splitting **Essentials (tiles)** from **Pinned (rows)** — user's Zen has 13 Essentials + 35 pins, which currently all render as tiles. Check `git log`/worktrees.
 
 ## User requirements and approved direction
 
@@ -39,7 +57,7 @@ Workspace: `/Users/bieelx/Dev/browser`.
 - `rg` not found. Use `/usr/bin/grep`, `/usr/bin/find`, `/bin/ls` when needed.
 - Python available at `/opt/homebrew/bin/python3` and `/usr/local/bin/python3`.
 - Skill read: `/Users/bieelx/.agents/skills/apple-design/SKILL.md`. User was told this. Main applicable guidance: system typography, restrained materials, interruptible motion, reduced-motion/transparency support. It is a web-oriented skill; adapt principles to native APIs.
-- No subagents were used or authorized.
+- Subagents authorized by the user on 2026-10-12.
 
 ## Repository and files
 
@@ -158,13 +176,9 @@ All four PNGs were opened before any code.
 
 ## Next actions
 
-1. The user asked to stop and write handoff; this document fulfills that request. On resumption, continue from here.
-2. Read current git status/log; handoff commits should preserve all source and docs changes.
-3. Do not redo the planning/approval exchange. User explicitly approved proceeding with MVP while Senhas remains unresolved.
-4. Optionally rerun Firefox package once with the corrected launcher and record the result; do not let this block MVP.
-5. Add actual Browser target to existing Xcode project. Keep PasswordProbe separate.
-6. Build first native window/sidebar/navigation slice; sidebar resizable, search/address inside it. Use native glass APIs for browser chrome.
-7. Add tab model/pins, Spaces, command field, focus shortcuts, then safe JSON persistence and lazy restoration. Use separate website data stores per Space if implementing isolated login profiles; do not conflate visual tab grouping with proven data isolation.
-8. Research Zen migration paths, preserve original profile, expose supported categories and limitations. No importer exists yet.
-9. Run xcodebuild after each code change, leave one meaningful runnable check for nontrivial logic, commit each working slice.
-10. Keep Phase 2 out until MVP is stable. Keep Passwords, macOS 26 runtime, UI/manual tests and memory measurements clearly marked pending.
+1. Merge/verify the Essentials vs Pinned split if not yet on `main`.
+2. User manual pass on the UI; fix what they report (drag/drop paths flagged as risky: `.itemProvider` on rows vs `List.onMove`).
+3. Remaining MVP gaps: find in page (⌘F), history store (needed for Zen history import), per-site zoom persistence, download progress UI.
+4. Passwords: still pending. Options recorded in `docs/phase-0-passwords.md`. Optionally rerun Firefox iCloud extension with fixed launcher.
+5. Memory measurement with WebKit subprocesses (Activity Monitor/`footprint`), compare to Zen.
+6. Phase 2 only after MVP is stable: split view, auto-archive (lastActive exists), mini window for external links (needs http/https URL handler registration), WKWebExtension support.
