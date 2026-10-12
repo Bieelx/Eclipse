@@ -41,7 +41,8 @@ func urls(_ tabs: [TabState]) -> [String] { tabs.map { $0.url?.absoluteString ??
             let r = try ZenImport.spaces(fromJSON: ZenImport.decodeMozLz4(Data(contentsOf: URL(filePath: args[1]))))
             print(r.summary)
             for (i, s) in r.spaces.enumerated() {
-                print("space \(i + 1): pinned \(s.pinned.count), tabs \(s.tabs.count), selected \(s.selectedTabID != nil)")
+                print("space \(i + 1): essentials \(s.essentials.count), pinned \(s.pinned.count), tabs \(s.tabs.count), "
+                      + "selected \(s.selectedTabID != nil)")
             }
             return
         }
@@ -77,22 +78,34 @@ func urls(_ tabs: [TabState]) -> [String] { tabs.map { $0.url?.absoluteString ??
         expect(work.hue, 0, "red hue")
         precondition(abs(unnamed.hue - 0.218) < 0.0001, "fallback hue \(unnamed.hue)")
         precondition(abs(legacy.hue - 1.0 / 3) < 0.0001, "hex hue \(legacy.hue)")
-        expect(urls(work.pinned), ["https://global-one.example/", "https://work-essential.example/",
-                                   "https://global-two.example/", "https://pin-home.example/",
-                                   "http://renamed.example/"], "work pins")
-        expect(work.pinned.map(\.title), ["Global One", "Work Essential", "Global Two", "Pin Home", "Renamed"], "titles")
+        expect(urls(work.essentials), ["https://global-one.example/", "https://work-essential.example/",
+                                       "https://global-two.example/"], "work essentials")
+        expect(work.essentials.map(\.title), ["Global One", "Work Essential", "Global Two"], "essential titles")
+        expect(urls(work.pinned), ["https://pin-home.example/", "http://renamed.example/"], "work pins")
+        expect(work.pinned.map(\.title), ["Pin Home", "Renamed"], "pin titles")
         expect(urls(work.tabs), ["https://current.example/", "https://orphan.example/"], "work tabs")
         expect(work.selectedTabID, work.tabs[0].id, "active tab")
-        expect(urls(unnamed.pinned), ["https://global-one.example/", "https://global-two.example/"], "copied essentials")
+        expect(urls(unnamed.essentials), ["https://global-one.example/", "https://global-two.example/"], "copied essentials")
+        expect(unnamed.pinned.count, 0, "second space pins")
         expect(urls(unnamed.tabs), ["https://home-tab.example/"], "second space tabs")
-        expect(urls(legacy.pinned), urls(unnamed.pinned), "copied essentials")
+        expect(urls(legacy.essentials), urls(unnamed.essentials), "copied essentials")
         expect(legacy.tabs.count, 0, "legacy tabs")
-        let ids = r.spaces.flatMap { $0.pinned + $0.tabs }.map(\.id)
+        let ids = r.spaces.flatMap { $0.essentials + $0.pinned + $0.tabs }.map(\.id)
         expect(Set(ids).count, ids.count, "unique tab ids")
 
         // Sessionstore fallback shape: Zen data nested in windows[0].
         let wrapped = try JSONSerialization.data(withJSONObject: ["windows": [JSONSerialization.jsonObject(with: json)]])
         expect(try ZenImport.spaces(fromJSON: wrapped).summary, r.summary, "windows[0] fallback")
+
+        // Sessions saved before Essentials existed still decode, with none.
+        let old = Data("""
+            {"spaces": [{"id": "00000000-0000-0000-0000-000000000001", "name": "P", "hue": 0.6, "pinned": [], "tabs": []}],
+             "activeSpaceID": "00000000-0000-0000-0000-000000000001", "sidebarVisible": true}
+            """.utf8)
+        let decoded = try JSONDecoder().decode(SessionSnapshot.self, from: old)
+        expect(decoded.spaces[0].essentials.count, 0, "old session essentials")
+        let session = SessionSnapshot(spaces: r.spaces, activeSpaceID: work.id, sidebarVisible: true)
+        expect(try JSONDecoder().decode(SessionSnapshot.self, from: JSONEncoder().encode(session)), session, "round trip")
         print("zen import checks passed")
     }
 }

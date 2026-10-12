@@ -37,7 +37,7 @@ extension BrowserStore {
         alert.messageText = s.spaces == 0 ? "Nothing to import from Zen" : "Imported from Zen"
         var lines = ["\(s.spaces) Spaces, \(s.essentials) Essentials, \(s.pinned) pinned tabs, \(s.tabs) open tabs.",
                      "\(s.skipped) skipped (empty, preview or internal pages)."]
-        if s.essentials > 0 { lines.append("Essentials are the first pinned tabs; global ones are in every new Space.") }
+        if s.essentials > 0 { lines.append("Global Essentials are copied into every new Space.") }
         if zenRunning { lines.append("Zen is running, so this is its latest autosave.") }
         lines.append("Passwords, cookies, history and extensions are not imported.")
         alert.informativeText = lines.joined(separator: "\n")
