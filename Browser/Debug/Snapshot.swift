@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import WebKit
 
 /// Debug aid: `BROWSER_SNAPSHOT=/path/shot.png` writes the window's own rendering after launch,
 /// so UI work can be reviewed without screen-recording permission.
@@ -10,6 +11,17 @@ enum Snapshot {
         if let swipe = ProcessInfo.processInfo.environment["BROWSER_SWIPE"].flatMap(Double.init) {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay - 1.2) {
                 postSwipe(dx: swipe, end: ProcessInfo.processInfo.environment["BROWSER_SWIPE_END"] != "0")
+            }
+        }
+        if let script = ProcessInfo.processInfo.environment["BROWSER_EVAL"], !script.isEmpty {
+            // Runs JS in the visible page and stores the result next to the PNG (out.png.eval.txt).
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay - 0.8) {
+                guard let root = NSApp.windows.first(where: \.isVisible)?.contentView,
+                      let webView = firstWebView(in: root) else { return }
+                webView.evaluateJavaScript(script) { result, error in
+                    let text = error.map { "error: \($0)" } ?? String(describing: result ?? "nil")
+                    try? text.write(toFile: path + ".eval.txt", atomically: true, encoding: .utf8)
+                }
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
@@ -33,6 +45,11 @@ enum Snapshot {
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
             exit(0)
         }
+    }
+
+    private static func firstWebView(in view: NSView) -> WKWebView? {
+        if let webView = view as? WKWebView { return webView }
+        return view.subviews.lazy.compactMap(firstWebView(in:)).first
     }
 
     /// Feeds a synthetic two-finger trackpad swipe through the app's event queue at mid-sidebar.
