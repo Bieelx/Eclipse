@@ -88,10 +88,11 @@ struct TopBar: View {
 
     var body: some View {
         let tab = store.selectedTab
+        let docked = store.isSidebarVisible
         HStack(spacing: 6) {
-            Color.clear.frame(width: 64) // the window's traffic lights sit here
-            GlassCircleButton(symbol: "sidebar.left", label: "Hide Sidebar") {
-                withAnimation(.snappy(duration: 0.3)) { store.isSidebarVisible = false }
+            if docked { Color.clear.frame(width: 64) } // the window's traffic lights sit here
+            GlassCircleButton(symbol: "sidebar.left", label: docked ? "Hide Sidebar" : "Keep Sidebar Open") {
+                withAnimation(.snappy(duration: 0.3)) { store.isSidebarVisible.toggle() }
             }
             Spacer(minLength: 0)
             GlassCircleButton(symbol: "chevron.left", label: "Back") { tab?.webView?.goBack() }

@@ -5,6 +5,7 @@ struct BrowserWindow: View {
     @Environment(BrowserStore.self) private var store
     @Environment(\.colorScheme) private var scheme
     @AppStorage("sidebarWidth") private var sidebarWidth = 268.0
+    @State private var peeking = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -19,6 +20,33 @@ struct BrowserWindow: View {
                 .padding(.trailing, Theme.windowInset)
                 .padding(.leading, store.isSidebarVisible ? 2 : Theme.windowInset)
         }
+        .overlay(alignment: .leading) {
+            // Focus mode: touching the left edge slides the sidebar in over the page, like Arc.
+            if !store.isSidebarVisible {
+                if peeking {
+                    Sidebar()
+                        .padding(.trailing, Theme.windowInset - 2)
+                        .frame(width: sidebarWidth)
+                        .padding(.top, Theme.windowInset)
+                        .background {
+                            ZStack {
+                                Rectangle().fill(.regularMaterial)
+                                Theme.windowGradient(hue: store.activeSpace.hue, dark: scheme == .dark).opacity(0.35)
+                            }
+                            .clipShape(.rect(cornerRadius: Theme.panelRadius + 2, style: .continuous))
+                            .shadow(color: .black.opacity(0.3), radius: 18, x: 4)
+                        }
+                        .padding(Theme.windowInset)
+                        .onHover { if !$0 { peeking = false } }
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                } else {
+                    Color.clear.frame(width: 6).contentShape(Rectangle())
+                        .onHover { if $0 { peeking = true } }
+                }
+            }
+        }
+        .animation(.snappy(duration: 0.25), value: peeking)
+        .onChange(of: store.isSidebarVisible) { peeking = false }
         .overlay(alignment: .top) {
             // Focus mode: the command field floats over the page instead of living in the sidebar.
             if !store.isSidebarVisible && store.commandMode != nil {
