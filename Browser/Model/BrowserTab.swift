@@ -5,8 +5,11 @@ import WebKit
 @Observable
 final class BrowserTab: Identifiable {
     let id: UUID
-    var url: URL?
+    var url: URL? {
+        didSet { if url?.host() != oldValue?.host() { favicon = nil } }
+    }
     var title: String
+    var favicon: NSImage?
     var isLoading = false
     var progress = 0.0
     var canGoBack = false
