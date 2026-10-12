@@ -119,6 +119,7 @@ struct SpaceTabs: View {
     @Environment(BrowserStore.self) private var store
     let space: Space
     @State private var draggingTab = false
+    @State private var folderName = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -136,6 +137,13 @@ struct SpaceTabs: View {
 
             List {
                 Section {
+                    ForEach(space.folders) { folder in
+                        FolderRow(folder: folder, space: space).sidebarRow()
+                        // A collapsed folder still shows its selected tab, like Arc.
+                        ForEach(folder.isOpen ? folder.tabs : folder.tabs.filter { $0.id == space.selectedTabID }) { tab in
+                            row(tab, indent: 14)
+                        }
+                    }
                     ForEach(space.pinnedTabs) { tab in row(tab) }
                         .onMove { store.moveTabs(in: .pinned, from: $0, to: $1) }
                         .dropDestination(for: String.self) { drop($0, in: .pinned, at: $1) }
@@ -145,7 +153,7 @@ struct SpaceTabs: View {
                     }
                 }
                 Section {
-                    if !space.pinnedTabs.isEmpty {
+                    if !space.pinnedTabs.isEmpty || !space.folders.isEmpty {
                         Rectangle().fill(.primary.opacity(0.1)).frame(height: 1)
                             .padding(.horizontal, 4).padding(.vertical, 6).sidebarRow()
                     }
@@ -160,6 +168,13 @@ struct SpaceTabs: View {
             .animation(.snappy(duration: 0.25), value: space.allTabs.map(\.id))
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        .alert("Rename Folder", isPresented: Binding(get: { store.folderToRename != nil },
+                                                     set: { if !$0 { store.folderToRename = nil } })) {
+            TextField("Name", text: $folderName)
+            Button("Rename") { if !folderName.isEmpty { store.folderToRename?.name = folderName } }
+            Button("Cancel", role: .cancel) {}
+        }
+        .onChange(of: store.folderToRename?.id) { folderName = store.folderToRename?.name ?? "" }
     }
 
     /// One wide tile alone, two side by side, then three or four per row as the set grows.
@@ -171,9 +186,9 @@ struct SpaceTabs: View {
         }
     }
 
-    private func row(_ tab: BrowserTab) -> some View {
+    private func row(_ tab: BrowserTab, indent: CGFloat = 0) -> some View {
         TabRow(tab: tab, space: space)
-            .sidebarRow()
+            .sidebarRow(indent: indent)
             .itemProvider {
                 trackDrag()
                 return NSItemProvider(object: tab.id.uuidString as NSString)
@@ -182,7 +197,8 @@ struct SpaceTabs: View {
 
     /// Tabs dropped in from another section move here; reordering within a section stays with onMove.
     private func drop(_ ids: [String], in section: TabSection, at index: Int) {
-        guard let tab = ids.first.flatMap(store.tab(id:)), space.section(of: tab) != section else { return }
+        guard let tab = ids.first.flatMap(store.tab(id:)),
+              space.section(of: tab) != section || space.folder(of: tab) != nil else { return }
         store.place(tab, in: section, at: index)
     }
 
@@ -234,8 +250,8 @@ extension View {
     }
 
     /// Plain list row: no insets, separator or background, so rows look like the rest of the sidebar.
-    func sidebarRow() -> some View {
-        listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
+    func sidebarRow(indent: CGFloat = 0) -> some View {
+        listRowInsets(EdgeInsets(top: 1, leading: indent, bottom: 1, trailing: 0))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }
@@ -301,6 +317,54 @@ struct NewTabRow: View {
         .contentShape(Rectangle())
         .onTapGesture { store.newTab() }
         .onHover { hovering = $0 }
+    }
+}
+
+/// Collapsible folder of pinned tabs. Click toggles; a tab row dropped on it moves inside.
+struct FolderRow: View {
+    @Environment(BrowserStore.self) private var store
+    let folder: TabFolder
+    let space: Space
+    @State private var hovering = false
+    @State private var targeted = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "folder.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.accent(space.hue))
+                .frame(width: 16)
+            Text(folder.name)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.secondary)
+                .rotationEffect(.degrees(folder.isOpen ? 90 : 0))
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 13, weight: .medium))
+        .padding(.horizontal, 10)
+        .frame(height: Theme.rowHeight)
+        .background { RowPlate(selected: false, hovering: hovering || targeted) }
+        .overlay {
+            RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous)
+                .strokeBorder(Theme.accent(space.hue), lineWidth: 1.5)
+                .opacity(targeted ? 1 : 0)
+        }
+        .animation(.snappy(duration: 0.2), value: targeted)
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.snappy) { folder.isOpen.toggle() } }
+        .onHover { hovering = $0 }
+        .tabDrop(store, isTargeted: { targeted = $0 }) { store.place($0, in: folder) }
+        .contextMenu {
+            Button("Rename…") { store.folderToRename = folder }
+            Button("New Folder") { store.newFolder() }
+            Divider()
+            Button("Delete Folder") { store.delete(folder) }
+        }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(folder.isOpen ? "Expanded" : "Collapsed")
     }
 }
 
@@ -383,7 +447,9 @@ struct TabMenu: View {
     let tab: BrowserTab
 
     var body: some View {
-        let section = store.space(of: tab)?.section(of: tab)
+        let space = store.space(of: tab)
+        let section = space?.section(of: tab)
+        let folder = space?.folder(of: tab)
         if section == .essentials {
             Button("Remove from Essentials") { store.place(tab, in: .tabs, at: 0) }
         } else {
@@ -393,6 +459,17 @@ struct TabMenu: View {
             Button("Unpin") { store.place(tab, in: .tabs, at: 0) }
         } else {
             Button("Pin") { store.place(tab, in: .pinned, at: .max) }
+        }
+        if let folders = space?.folders.filter({ $0.id != folder?.id }), !folders.isEmpty {
+            Menu("Move to Folder") {
+                ForEach(folders) { f in Button(f.name) { store.place(tab, in: f) } }
+            }
+        }
+        if folder != nil {
+            Button("Remove from Folder") { store.place(tab, in: .pinned, at: 0) }
+        }
+        if section == .pinned {
+            Button("New Folder") { store.newFolder() }
         }
         Button("Copy Link") {
             NSPasteboard.general.clearContents()
@@ -418,6 +495,7 @@ struct BottomBar: View {
                 Text(space.name)
                 Button("Rename Space…") { newName = space.name; renaming = space }
                 Button("New Space") { store.addSpace() }
+                Button("New Folder") { store.newFolder() }
                 Divider()
                 Button("Import from Zen…") { store.importFromZen() }
                 Divider()
