@@ -82,6 +82,11 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         download.delegate = Downloads.shared
     }
 
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard let store else { return }
+        Task { await Favicons.refresh(webView, in: store) }
+    }
+
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         webView.reload()
     }

@@ -157,19 +157,34 @@ struct PinnedTile: View {
     }
 }
 
-/// Placeholder icon: first letter on the Space's accent. Real favicons come later.
+/// The site's favicon, or its first letter on the Space's accent until one is known.
 struct TabIcon: View {
     let tab: BrowserTab
     let hue: Double
     let size: CGFloat
 
     var body: some View {
-        let letter = (tab.url?.host()?.replacing(/^www\./, with: "") ?? tab.displayTitle).prefix(1).uppercased()
-        Text(letter.isEmpty ? "•" : letter)
-            .font(.system(size: size * 0.62, weight: .bold, design: .rounded))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(Color(hue: hue, saturation: 0.55, brightness: 0.8), in: .rect(cornerRadius: size * 0.28))
+        Group {
+            if let favicon = tab.favicon {
+                Image(nsImage: favicon)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: size, height: size)
+            } else {
+                let letter = (tab.url?.host()?.replacing(/^www\./, with: "") ?? tab.displayTitle).prefix(1).uppercased()
+                Text(letter.isEmpty ? "•" : letter)
+                    .font(.system(size: size * 0.62, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
+                    .background(Color(hue: hue, saturation: 0.55, brightness: 0.8), in: .rect(cornerRadius: size * 0.28))
+            }
+        }
+        .task(id: tab.url?.host()) {
+            // Restored and unloaded tabs read the cache; they never create a web view for an icon.
+            guard tab.favicon == nil, let image = await Favicons.cached(for: tab.url),
+                  !Task.isCancelled, tab.favicon == nil else { return }
+            tab.favicon = image
+        }
     }
 }
 
