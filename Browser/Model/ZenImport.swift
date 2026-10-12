@@ -78,8 +78,8 @@ nonisolated enum ZenImport {
     private typealias Object = [String: Any]
 
     /// Zen spaces -> fresh SpaceStates (new UUIDs: Space.id keys its WKWebsiteDataStore).
-    /// Per Space: Essentials (global ones copied into every Space), then pins, all in tabs[] order;
-    /// folders are flattened by that same order. Unpinned tabs become regular tabs.
+    /// Per Space, in tabs[] order: Essentials (global ones copied into every Space), pins and regular tabs.
+    /// Folders are flattened by that same order.
     static func spaces(fromJSON json: Data) throws -> Result {
         guard var root = try JSONSerialization.jsonObject(with: json) as? Object else { throw Failure.corrupt }
         if root["tabs"] == nil, let window = (root["windows"] as? [Object])?.first { root = window }
@@ -94,8 +94,6 @@ nonisolated enum ZenImport {
             let hue = hue(of: space) ?? (0.6 + 0.618 * Double(i)).truncatingRemainder(dividingBy: 1)
             return SpaceState(id: UUID(), name: name, hue: hue, pinned: [], tabs: [], selectedTabID: nil)
         }
-        var essentials = Array(repeating: [TabState](), count: states.count)
-        var pins = essentials
         var summary = Summary(spaces: states.count)
 
         for tab in tabs {
@@ -108,7 +106,7 @@ nonisolated enum ZenImport {
             let workspace = tab["zenWorkspace"] as? String
             if essential, workspace == nil {
                 // Global Essential: one copy per Space, each with its own id.
-                for i in states.indices { essentials[i].append(TabState(id: UUID(), url: state.url, title: state.title)) }
+                for i in states.indices { states[i].essentials.append(TabState(id: UUID(), url: state.url, title: state.title)) }
                 summary.essentials += 1
                 continue
             }
@@ -116,15 +114,14 @@ nonisolated enum ZenImport {
             let i = uuids.firstIndex { $0 != nil && $0 == workspace } ?? 0
             guard states.indices.contains(i) else { summary.skipped += 1; continue }
             if essential {
-                essentials[i].append(state); summary.essentials += 1
+                states[i].essentials.append(state); summary.essentials += 1
             } else if pinned {
-                pins[i].append(state); summary.pinned += 1
+                states[i].pinned.append(state); summary.pinned += 1
             } else {
                 states[i].tabs.append(state); summary.tabs += 1
             }
             if flag(tab["_zenIsActiveTab"]), states[i].selectedTabID == nil { states[i].selectedTabID = state.id }
         }
-        for i in states.indices { states[i].pinned = essentials[i] + pins[i] }
         return Result(spaces: states, summary: summary)
     }
 

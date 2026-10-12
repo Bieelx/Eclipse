@@ -7,6 +7,7 @@ extension TabState {
 extension SpaceState {
     init(_ space: Space) {
         self.init(id: space.id, name: space.name, hue: space.hue,
+                  essentials: space.essentials.map(TabState.init),
                   pinned: space.pinnedTabs.map(TabState.init), tabs: space.tabs.map(TabState.init),
                   selectedTabID: space.selectedTabID)
     }
@@ -26,6 +27,7 @@ extension BrowserTab {
 extension Space {
     convenience init(state: SpaceState) {
         self.init(id: state.id, name: state.name, hue: state.hue,
+                  essentials: state.essentials.map(BrowserTab.init(state:)),
                   pinnedTabs: state.pinned.map(BrowserTab.init(state:)),
                   tabs: state.tabs.map(BrowserTab.init(state:)), selectedTabID: state.selectedTabID)
     }

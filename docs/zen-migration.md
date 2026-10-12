@@ -50,7 +50,7 @@ Relevant files in the profile in use (sizes approximate):
 | Bookmarks | `places.sqlite` | **Importable** | Small: 4 bookmarks, 1 user folder |
 | History | `places.sqlite` | **Importable** (needs our own history store) | About 2.3k places, 3.4k visits, about 48 days |
 | Open tabs | `zen-sessions.jsonlz4` / `recovery.jsonlz4` | **Partially** | Current URL only; back/forward stacks cannot be restored |
-| Pinned / essential tabs | `zen-sessions.jsonlz4` | **Importable** (Essentials need a model decision) | 53 pinned, 13 of them Essentials |
+| Pinned / essential tabs | `zen-sessions.jsonlz4` | **Importable** | 53 pinned, 13 of them Essentials |
 | Spaces | `zen-sessions.jsonlz4` | **Importable** (name, order, colour→hue) | 2 Spaces. Icons, gradients and folders only partly |
 | Containers | `containers.json` + space `containerTabId` | **Partially** | Map to separate Space data stores. Cannot carry the data stored in them. |
 | Settings / search engine | `prefs.js`, `search.json.mozlz4`, `content-prefs.sqlite` | **Partially** (a few values) | Default engine = app default, no custom engines |
@@ -101,10 +101,9 @@ Relevant files in the profile in use (sizes approximate):
   - Other flags: `zenStaticLabel` (renamed pin, 2 tabs), `zenPinnedIcon`, `zenHasStaticIcon`, `zenSyncId`, `zenDefaultUserContextId`, `zenIsGlance`, `zenLiveFolderItemId`, `_zenIsActiveTab`.
 - Counts by Space: Space 1 has 4 Essentials, 36 pinned, 4 normal. Space 2 has 3 Essentials, 4 pinned, 3 normal. 6 Essentials are global.
 - Folders: `folders[]` (5, all pinned, 3 nested; `id`, `name`, `parentId`, `workspaceId`, `collapsed`, `userIcon`, `prevSiblingInfo`, `emptyTabIds`). Each folder has a matching `groups[]` record with the same id. 36 tabs carry a `groupId`.
-- How: put each pin's `_zenPinnedInitialState.entry.url` (falling back to the current entry) into `Space.pinnedTabs`, keeping the order of `tabs[]`. Use `zenStaticLabel` as the title when it is present.
-- Limitations: our model has no **Essentials** or **folders** yet.
-  - Essentials: either (a) treat them as the first pinned tabs, copying the global ones into every Space, or (b) add a global "favorites" row later.
-  - Folders: flatten them (keep the order, drop the hierarchy), or defer them until the model has folders.
+- How: put each pin's `_zenPinnedInitialState.entry.url` (falling back to the current entry) into `Space.pinnedTabs`, and each Essential into `Space.essentials`, keeping the order of `tabs[]`. Use `zenStaticLabel` as the title when it is present.
+- Essentials are per Space in our model (the icon grid); global ones are copied into every imported Space.
+- Limitation: our model has no **folders** yet. They are flattened (order kept, hierarchy dropped).
 
 ### Spaces (Workspaces) and containers — Importable / Partially
 
@@ -180,11 +179,11 @@ Scope for the MVP importer: **Spaces + pinned/Essential tabs + open tabs**. Then
 4. **Map:**
    - Zen space → `Space(name:, hue: hue(fromHex:), pinnedTabs:, tabs:)` with a **fresh** `UUID`, which also gives it a fresh, empty `WKWebsiteDataStore`.
    - Tabs with `pinned && !zenEssential` → `pinnedTabs`, in `tabs[]` order.
-   - Essentials → put them first in `pinnedTabs`. Copy the global (`zenWorkspace == null`) ones into each Space, until a real Essentials model exists.
+   - Essentials → `essentials`. Copy the global (`zenWorkspace == null`) ones into each Space.
    - Unpinned → `tabs`.
    - `BrowserTab(url:, title:)` only. Keep the `webView` nil so restoration stays lazy.
    - Drop empty, `about:`, `chrome:` and `moz-extension:` tabs.
-5. **Persist:** write through the app's normal JSON session store (`[Space]` → `{id, name, hue, pinnedTabs[{id,url,title}], tabs[...], selectedTabID}`). Do not write a separate import format. Never include cookies, passwords, form data or sessionStorage.
+5. **Persist:** write through the app's normal JSON session store (`[Space]` → `{id, name, hue, essentials[{id,url,title}], pinned[...], tabs[...], selectedTabID}`). Do not write a separate import format. Never include cookies, passwords, form data or sessionStorage.
 6. **Report:** show a summary sheet with counts imported or skipped by category, plus the manual steps for passwords (CSV → Apple Passwords) and for extensions. Imports add new Spaces; they never merge or replace existing ones, so running an import again is safe.
 7. **Later additions:**
    - Bookmarks: a recursive `moz_bookmarks` walk on a copied `places.sqlite`.
