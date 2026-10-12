@@ -6,7 +6,7 @@ struct Sidebar: View {
     var floating = false
 
     var body: some View {
-        let margin = floating ? Theme.floatingMargin : Theme.margin(store.windowControls)
+        let margin = floating ? Theme.floatingMargin : Theme.windowInset
         VStack(alignment: .leading, spacing: 10) {
             TopBar(floating: floating, margin: margin)
             CommandField(floating: false)
@@ -14,9 +14,9 @@ struct Sidebar: View {
             BottomBar()
         }
         .padding(.leading, margin)
-        .padding(.trailing, floating ? margin : Theme.windowInset)
+        .padding(.trailing, floating ? margin : 2)
         .padding(.top, floating ? Theme.floatingMargin : 0)
-        .padding(.bottom, margin)
+        .padding(.bottom, margin + 2)
         .clipped()
     }
 }

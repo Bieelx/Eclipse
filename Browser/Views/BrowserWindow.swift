@@ -18,7 +18,7 @@ struct BrowserWindow: View {
             ContentPanel()
                 .padding(.vertical, Theme.windowInset)
                 .padding(.trailing, Theme.windowInset)
-                .padding(.leading, store.isSidebarVisible ? 0 : Theme.windowInset)
+                .padding(.leading, store.isSidebarVisible ? 6 : Theme.windowInset)
         }
         .overlay(alignment: .leading) {
             // Focus mode: touching the left edge slides the sidebar in over the page, like Arc.

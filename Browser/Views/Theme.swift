@@ -2,17 +2,14 @@ import SwiftUI
 
 /// Shared measurements and the Space-tinted palette. One place to tune the look.
 enum Theme {
-    /// Gap between the content panel and the window edges / sidebar.
-    static let windowInset: CGFloat = 10
+    /// Gap between the content panel and the window edges; also the sidebar's side margin.
+    static let windowInset: CGFloat = 8
     /// Fallback radius only; the panel is concentric with the window's own corners.
     static let panelRadius: CGFloat = 14
-    static let rowHeight: CGFloat = 32
+    static let rowHeight: CGFloat = 34
     static let rowRadius: CGFloat = 10
     static let controlSize: CGFloat = 30
     static let floatingMargin: CGFloat = 12
-
-    /// Sidebar margin: content lines up with the close button, as in Finder and Safari.
-    static func margin(_ controls: CGRect) -> CGFloat { min(22, max(12, controls.minX)) }
 
     /// The content panel follows the window's corner curve (inset-aware), never a guessed radius.
     static let panelShape = ConcentricRectangle(corners: .concentric(minimum: .fixed(12)), isUniform: true)
