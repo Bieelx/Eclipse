@@ -16,6 +16,10 @@ func expect(_ input: String, _ expected: String) {
         expect("hello", "https://www.google.com/search?q=hello")
         expect("1.5", "https://www.google.com/search?q=1.5")
         expect("file.txt", "https://file.txt") // ponytail: accepted ambiguity, any 2+ letter TLD counts
+        // Typed script URLs must never run: they become searches.
+        expect("javascript:alert(1)", "https://www.google.com/search?q=javascript:alert(1)")
+        expect("JavaScript:alert(document.cookie)//x.com", "https://www.google.com/search?q=JavaScript:alert(document.cookie)//x.com")
+        expect("javascript:void(0)", "https://www.google.com/search?q=javascript:void(0)")
         precondition(AddressInput.url(for: "   ") == nil)
         print("address checks passed")
     }
