@@ -25,8 +25,8 @@ The user asked for subagents: work was split across parallel subagents in git wo
 - Launch smoke (seeded session.json): selected tab loaded lazily and its real title was persisted; unselected pinned tab created no web view. Corrupt session was set aside.
 - **Not verified by hand** (no screen-recording/accessibility permission for agents): visual look, glass, drag & drop, swipe, focus behavior, dialogs. User must try these.
 
-### In progress at handoff
-- Subagent splitting **Essentials (tiles)** from **Pinned (rows)** — user's Zen has 13 Essentials + 35 pins, which currently all render as tiles. Check `git log`/worktrees.
+### Sidebar sections
+Essentials (icon tiles, per Space) → pinned rows → New Tab → regular tabs, in one List. Session `essentials` key is optional, so older session files load. Zen Essentials import as Essentials; global ones are copied into each Space. Context menu covers every move if drag & drop misbehaves.
 
 ## User requirements and approved direction
 
@@ -176,9 +176,8 @@ All four PNGs were opened before any code.
 
 ## Next actions
 
-1. Merge/verify the Essentials vs Pinned split if not yet on `main`.
-2. User manual pass on the UI; fix what they report (drag/drop paths flagged as risky: `.itemProvider` on rows vs `List.onMove`).
-3. Remaining MVP gaps: find in page (⌘F), history store (needed for Zen history import), per-site zoom persistence, download progress UI.
-4. Passwords: still pending. Options recorded in `docs/phase-0-passwords.md`. Optionally rerun Firefox iCloud extension with fixed launcher.
-5. Memory measurement with WebKit subprocesses (Activity Monitor/`footprint`), compare to Zen.
-6. Phase 2 only after MVP is stable: split view, auto-archive (lastActive exists), mini window for external links (needs http/https URL handler registration), WKWebExtension support.
+1. User manual pass on the UI; fix what they report (drag/drop paths flagged as risky: `.itemProvider` on rows vs `List.onMove`).
+2. Remaining MVP gaps: find in page (⌘F), history store (needed for Zen history import), per-site zoom persistence, download progress UI.
+3. Passwords: still pending. Options recorded in `docs/phase-0-passwords.md`. Optionally rerun Firefox iCloud extension with fixed launcher.
+4. Memory measurement with WebKit subprocesses (Activity Monitor/`footprint`), compare to Zen.
+5. Phase 2 only after MVP is stable: split view, auto-archive (lastActive exists), mini window for external links (needs http/https URL handler registration), WKWebExtension support.
