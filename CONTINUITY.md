@@ -26,7 +26,14 @@ The user asked for subagents: work was split across parallel subagents in git wo
 - **Not verified by hand** (no screen-recording/accessibility permission for agents): visual look, glass, drag & drop, swipe, focus behavior, dialogs. User must try these.
 
 ### Sidebar sections
-Essentials (icon tiles, per Space) → pinned rows → New Tab → regular tabs, in one List. Session `essentials` key is optional, so older session files load. Zen Essentials import as Essentials; global ones are copied into each Space. Context menu covers every move if drag & drop misbehaves.
+Essentials (wide tiles, 1–4 per row) → pinned folders (collapsible) → pinned rows → divider → New Tab → regular tabs, in one List. Session keys `essentials`/`folders` are optional so older files load. Zen import keeps Essentials and folders (nested folders merged into top-level).
+
+### Visual pass (after inspiracao/ references)
+- `Views/Theme.swift`: measurements, Space gradient, `RowPlate` (selected/hover plate with hairline), `GlassCircleButton`.
+- Frosted window + Space gradient; round glass buttons (sidebar toggle, back/forward/reload, Space menu, downloads); Space dots in glass capsule; address pill shows host + site-settings button (`SiteSettingsPopover`: secure badge, camera/mic per host, zoom per host, clear site data); `DownloadsPopover`.
+- ⌘T opens a blank "New Tab" with centered glass search field. Sidebar address is plain text until clicked (avoids auto-focus stealing).
+- Focus mode: mouse at left edge reveals floating sidebar.
+- **UI review tool**: `./scripts/snapshot.sh out.png [session.json] [delay]` renders the Debug app with a throwaway session (`BROWSER_SESSION`, `BROWSER_SNAPSHOT`) and saves the window to PNG without screen-recording permission. Glass/materials do NOT render in it; layout and web content do. Fixture: `scripts/fixtures/ui-session.json`.
 
 ## User requirements and approved direction
 
@@ -176,7 +183,7 @@ All four PNGs were opened before any code.
 
 ## Next actions
 
-1. User manual pass on the UI; fix what they report (drag/drop paths flagged as risky: `.itemProvider` on rows vs `List.onMove`).
+1. User manual pass on the UI (glass appearance, light mode, hover/drag/swipe, popovers, peek sidebar); fix what they report (drag/drop paths flagged as risky: `.itemProvider` on rows vs `List.onMove`).
 2. Remaining MVP gaps: find in page (⌘F), history store (needed for Zen history import), per-site zoom persistence, download progress UI.
 3. Passwords: still pending. Options recorded in `docs/phase-0-passwords.md`. Optionally rerun Firefox iCloud extension with fixed launcher.
 4. Memory measurement with WebKit subprocesses (Activity Monitor/`footprint`), compare to Zen.

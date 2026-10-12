@@ -7,6 +7,8 @@ Current milestone: **Phase 1 MVP** (`Browser` scheme). Apple Passwords integrati
 ```sh
 ./scripts/build.sh            # builds build/DerivedData/Build/Products/Debug/Browser.app
 ./scripts/check-address.sh    # runnable check for URL/search parsing
+./scripts/check-zen.sh        # Zen importer check (synthetic fixture)
+./scripts/snapshot.sh out.png scripts/fixtures/ui-session.json   # PNG of the window, throwaway session
 ```
 
 Shortcuts: ⌘T new tab, ⌘L address, ⌘W close, ⇧⌘T reopen, ⌘D pin, ⌘S focus mode (hide sidebar), ⌘1–9 tabs, ⌃1–9 / ⌥⌘←→ Spaces, ⌃⌘N new Space, ⌘[ ⌘] ⌘R navigation.
