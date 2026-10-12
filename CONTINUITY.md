@@ -35,6 +35,11 @@ Essentials (wide tiles, 1–4 per row) → pinned folders (collapsible) → pinn
 - Focus mode: mouse at left edge reveals floating sidebar.
 - **UI review tool**: `./scripts/snapshot.sh out.png [session.json] [delay]` renders the Debug app with a throwaway session (`BROWSER_SESSION`, `BROWSER_SNAPSHOT`) and saves the window to PNG without screen-recording permission. Glass/materials do NOT render in it; layout and web content do. Fixture: `scripts/fixtures/ui-session.json`.
 
+### Window chrome, swipe, login (2026-10-12, later)
+- Empty unified `NSToolbar` (set in `TrafficLights`) gives native title-area metrics: traffic lights at (19,19). Only the top row aligns to them (`store.windowControls`); user asked to keep sidebar content at the old 8pt margins / 34pt rows. Content panel = `Theme.panelShape` (ConcentricRectangle with the window).
+- Space swipe = `SpacePager` + `SpaceSwipe` (axis lock, finger-following with neighbours, distance+velocity settle, momentum swallowed). Testable with `BROWSER_SWIPE=<dx> ./scripts/snapshot.sh …` (+ = fingers left).
+- Login: UA = Safari's (`applicationNameForUserAgent = "Version/<Safari major.minor> Safari/605.1.15"`). Teams/Google show normal sign-in pages in snapshots; real sign-in still needs a manual test. Popups only from user clicks (Safari-like); closing a popup reselects its opener. External app schemes ask via sheet. Quarantine on downloads, HTTPS upgrade, owner-only session/favicons, inspector Debug-only.
+
 ## User requirements and approved direction
 
 - Speak Portuguese, tersely and clearly. Code and comments in English; documentation currently uses English.
