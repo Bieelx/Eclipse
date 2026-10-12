@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Sidebar: View {
     @Environment(BrowserStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -11,13 +12,75 @@ struct Sidebar: View {
             CommandField(floating: false)
             SpaceTabs(space: store.activeSpace)
                 .id(store.activeSpaceID)
-                .transition(.push(from: store.spaceSwitchEdge))
+                .transition(reduceMotion ? AnyTransition.opacity : .push(from: store.spaceSwitchEdge))
             SpaceBar()
         }
         .padding(.horizontal, 10)
         .padding(.top, 6)
         .padding(.bottom, 10)
         .clipped()
+        .background(SpaceSwipe { store.switchSpace(by: $0) })
+    }
+}
+
+/// Two-finger horizontal trackpad swipe over the sidebar switches Space. SwiftUI on macOS has no swipe
+/// gesture, so this watches scroll events without consuming them: the tab list still scrolls, and the
+/// web view's own back/forward swipe is untouched because only events over the sidebar count.
+struct SpaceSwipe: NSViewRepresentable {
+    let onSwipe: (Int) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        context.coordinator.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) { context.coordinator.onSwipe = onSwipe }
+
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.stop() }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onSwipe: onSwipe) }
+
+    final class Coordinator {
+        weak var view: NSView?
+        var onSwipe: (Int) -> Void
+        private var monitor: Any?
+        private var delta = CGSize.zero
+        private var armed = false
+
+        init(onSwipe: @escaping (Int) -> Void) {
+            self.onSwipe = onSwipe
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                self?.handle(event)
+                return event
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        private func handle(_ event: NSEvent) {
+            // Trackpad gestures only; mouse wheels have no precise deltas or phases.
+            guard event.hasPreciseScrollingDeltas, let view, event.window === view.window,
+                  view.bounds.contains(view.convert(event.locationInWindow, from: nil)) else { return }
+            switch event.phase {
+            case .began:
+                delta = .zero
+                armed = true
+            case .changed where armed:
+                delta.width += event.scrollingDeltaX
+                delta.height += event.scrollingDeltaY
+                guard abs(delta.width) > 60, abs(delta.width) > 2 * abs(delta.height) else { return }
+                armed = false // at most one switch per gesture
+                // Deltas already follow the system scroll direction: with natural scrolling,
+                // fingers moving left give negative X, which goes to the next Space, like Arc.
+                onSwipe(delta.width < 0 ? 1 : -1)
+            default:
+                break // momentum, end, cancel
+            }
+        }
     }
 }
 
@@ -58,6 +121,7 @@ struct NavigationButtons: View {
 struct SpaceTabs: View {
     @Environment(BrowserStore.self) private var store
     let space: Space
+    @State private var draggingTab = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -65,7 +129,10 @@ struct SpaceTabs: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 6)], spacing: 6) {
                     ForEach(space.pinnedTabs) { tab in PinnedTile(tab: tab, space: space) }
                 }
+                .tabDrop(store) { store.pin($0, at: .max) } // gaps between tiles append
                 Divider().padding(.horizontal, 6)
+            } else if draggingTab {
+                PinDropZone()
             }
             Button { store.commandMode = .newTab } label: {
                 Label("New Tab", systemImage: "plus")
@@ -83,14 +150,68 @@ struct SpaceTabs: View {
                         .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
+                        .itemProvider {
+                            trackDrag()
+                            return NSItemProvider(object: tab.id.uuidString as NSString)
+                        }
                 }
                 .onMove { store.moveTabs(from: $0, to: $1) }
+                // Pinned tiles dropped into the list unpin; reordering stays with onMove.
+                .dropDestination(for: String.self) { ids, index in
+                    guard let tab = ids.first.flatMap(store.tab(id:)),
+                          space.pinnedTabs.contains(where: { $0.id == tab.id }) else { return }
+                    store.unpin(tab, at: index)
+                }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .animation(.snappy(duration: 0.25), value: space.tabs.map(\.id))
         }
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// SwiftUI reports no drag end, but a drag lasts exactly as long as the mouse button is held.
+    private func trackDrag() {
+        withAnimation(.snappy) { draggingTab = true }
+        Task {
+            while NSEvent.pressedMouseButtons & 1 != 0 { try? await Task.sleep(for: .milliseconds(100)) }
+            withAnimation(.snappy) { draggingTab = false }
+        }
+    }
+}
+
+/// Target for the first pin, shown only while a tab is being dragged.
+struct PinDropZone: View {
+    @Environment(BrowserStore.self) private var store
+    @State private var targeted = false
+
+    var body: some View {
+        Label("Drop to Pin", systemImage: "pin")
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(targeted ? Color.accentColor : .secondary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .background {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color.accentColor.opacity(targeted ? 0.1 : 0))
+                    .strokeBorder(targeted ? Color.accentColor : .secondary.opacity(0.4),
+                                  style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            }
+            .animation(.snappy(duration: 0.2), value: targeted)
+            .tabDrop(store, isTargeted: { targeted = $0 }) { store.pin($0, at: 0) }
+            .transition(.opacity)
+    }
+}
+
+extension View {
+    /// Accepts a tab dragged within the sidebar; the payload is the tab's UUID string.
+    func tabDrop(_ store: BrowserStore, isTargeted: @escaping (Bool) -> Void = { _ in },
+                 action: @escaping (BrowserTab) -> Void) -> some View {
+        dropDestination(for: String.self) { ids, _ in
+            guard let tab = ids.first.flatMap(store.tab(id:)) else { return false }
+            action(tab)
+            return true
+        } isTargeted: { isTargeted($0) }
     }
 }
 
@@ -139,6 +260,7 @@ struct PinnedTile: View {
     @Environment(BrowserStore.self) private var store
     let tab: BrowserTab
     let space: Space
+    @State private var targeted = false
 
     var body: some View {
         let selected = space.selectedTabID == tab.id
@@ -150,8 +272,18 @@ struct PinnedTile: View {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(selected ? AnyShapeStyle(.background.opacity(0.6)) : AnyShapeStyle(.primary.opacity(0.06)))
             }
+            .overlay {
+                RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentColor, lineWidth: 1.5)
+                    .opacity(targeted ? 1 : 0)
+            }
+            .animation(.snappy(duration: 0.2), value: targeted)
             .contentShape(Rectangle())
             .onTapGesture { store.select(tab) }
+            .draggable(tab.id.uuidString)
+            // Dropping on a tile takes its slot: pins a dragged row, or reorders pins.
+            .tabDrop(store, isTargeted: { targeted = $0 }) { dropped in
+                store.pin(dropped, at: space.pinnedTabs.firstIndex { $0.id == tab.id } ?? .max)
+            }
             .help(tab.displayTitle)
             .contextMenu { TabMenu(tab: tab) }
     }

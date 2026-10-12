@@ -101,12 +101,28 @@ final class BrowserStore {
     }
 
     func togglePin(_ tab: BrowserTab) {
+        if space(of: tab)?.pinnedTabs.contains(where: { $0.id == tab.id }) == true {
+            unpin(tab, at: 0)
+        } else {
+            pin(tab, at: .max)
+        }
+    }
+
+    /// Puts `tab` at position `index` among the pins: pins a regular tab or reorders a pinned one.
+    func pin(_ tab: BrowserTab, at index: Int) { place(tab, pinned: true, at: index) }
+
+    /// Puts `tab` at position `index` in the regular list, unpinning it if needed.
+    func unpin(_ tab: BrowserTab, at index: Int) { place(tab, pinned: false, at: index) }
+
+    private func place(_ tab: BrowserTab, pinned: Bool, at index: Int) {
         guard let space = space(of: tab) else { return }
         withAnimation(.snappy) {
-            if let i = space.pinnedTabs.firstIndex(where: { $0.id == tab.id }) {
-                space.tabs.insert(space.pinnedTabs.remove(at: i), at: 0)
-            } else if let i = space.tabs.firstIndex(where: { $0.id == tab.id }) {
-                space.pinnedTabs.append(space.tabs.remove(at: i))
+            space.pinnedTabs.removeAll { $0.id == tab.id }
+            space.tabs.removeAll { $0.id == tab.id }
+            if pinned {
+                space.pinnedTabs.insert(tab, at: min(index, space.pinnedTabs.count))
+            } else {
+                space.tabs.insert(tab, at: min(index, space.tabs.count))
             }
         }
     }
@@ -125,6 +141,11 @@ final class BrowserStore {
 
     func tab(for webView: WKWebView) -> BrowserTab? {
         spaces.lazy.flatMap(\.allTabs).first { $0.webView === webView }
+    }
+
+    /// Resolves a sidebar drag payload (the tab's UUID string).
+    func tab(id: String) -> BrowserTab? {
+        spaces.lazy.flatMap(\.allTabs).first { $0.id.uuidString == id }
     }
 
     func space(of tab: BrowserTab) -> Space? {
