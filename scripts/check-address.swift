@@ -1,0 +1,22 @@
+// Runnable check for AddressInput. Run: ./scripts/check-address.sh
+func expect(_ input: String, _ expected: String) {
+    let got = AddressInput.url(for: input)?.absoluteString ?? "nil"
+    precondition(got == expected, "\(input): expected \(expected), got \(got)")
+}
+
+@main struct Check {
+    static func main() {
+        expect("apple.com", "https://apple.com")
+        expect("  apple.com/mac?x=1 ", "https://apple.com/mac?x=1")
+        expect("https://example.org/a", "https://example.org/a")
+        expect("localhost:3000", "http://localhost:3000")
+        expect("192.168.0.1/admin", "http://192.168.0.1/admin")
+        expect("about:blank", "about:blank")
+        expect("swift concurrency", "https://www.google.com/search?q=swift%20concurrency")
+        expect("hello", "https://www.google.com/search?q=hello")
+        expect("1.5", "https://www.google.com/search?q=1.5")
+        expect("file.txt", "https://file.txt") // ponytail: accepted ambiguity, any 2+ letter TLD counts
+        precondition(AddressInput.url(for: "   ") == nil)
+        print("address checks passed")
+    }
+}

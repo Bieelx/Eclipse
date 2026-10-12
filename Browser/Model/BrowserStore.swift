@@ -1,0 +1,188 @@
+import SwiftUI
+import Observation
+import WebKit
+
+enum CommandMode { case navigate, newTab }
+
+@Observable
+final class BrowserStore {
+    var spaces: [Space]
+    var activeSpaceID: UUID
+    var isSidebarVisible: Bool
+    /// Non-nil while the command field is open; tells it whether Enter navigates or opens a tab.
+    var commandMode: CommandMode?
+    /// Direction of the last Space switch, so the sidebar slides the right way.
+    var spaceSwitchEdge: Edge = .trailing
+
+    @ObservationIgnored let delegate = WebViewDelegate()
+    @ObservationIgnored private var recentlyClosed: [(spaceID: UUID, tab: TabState)] = []
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+
+    init(session: SessionSnapshot? = SessionFile.load()) {
+        let session = session ?? .fresh
+        spaces = session.spaces.map(Space.init(state:))
+        activeSpaceID = session.activeSpaceID
+        isSidebarVisible = session.sidebarVisible
+        if !spaces.contains(where: { $0.id == activeSpaceID }) { activeSpaceID = spaces[0].id }
+        delegate.store = self
+        save()
+    }
+
+    var activeSpace: Space { spaces.first { $0.id == activeSpaceID } ?? spaces[0] }
+    var selectedTab: BrowserTab? { activeSpace.selectedTab }
+
+    func webView(for tab: BrowserTab) -> WKWebView {
+        tab.loadedWebView(configuration: space(of: tab)?.configuration ?? activeSpace.configuration, delegate: delegate)
+    }
+
+    // MARK: Command field
+
+    func submit(_ text: String) {
+        guard let url = AddressInput.url(for: text) else { return }
+        if commandMode == .newTab || selectedTab == nil {
+            insert(BrowserTab(url: url), after: nil, select: true)
+        } else {
+            selectedTab?.load(url)
+        }
+        commandMode = nil
+        focusWebView()
+    }
+
+    func focusWebView() {
+        guard let webView = selectedTab?.webView else { return }
+        webView.window?.makeFirstResponder(webView)
+    }
+
+    // MARK: Tabs
+
+    func select(_ tab: BrowserTab) {
+        guard let space = space(of: tab) else { return }
+        if space.id != activeSpaceID { switchSpace(to: space) }
+        space.selectedTabID = tab.id
+        tab.lastActive = Date()
+    }
+
+    /// Inserts below `anchor` when it is a regular tab, otherwise at the top of the list.
+    func insert(_ tab: BrowserTab, after anchor: BrowserTab?, select shouldSelect: Bool) {
+        let space = anchor.flatMap(space(of:)) ?? activeSpace
+        let index = anchor.flatMap { a in space.tabs.firstIndex { $0.id == a.id } }.map { $0 + 1 } ?? 0
+        space.tabs.insert(tab, at: index)
+        if shouldSelect { select(tab) }
+    }
+
+    func close(_ tab: BrowserTab) {
+        guard let space = space(of: tab) else { return }
+        if space.pinnedTabs.contains(where: { $0.id == tab.id }) {
+            // Closing a pinned tab only unloads it; pins stay until unpinned.
+            tab.unload()
+            if space.selectedTabID == tab.id { space.selectedTabID = space.tabs.first?.id }
+            return
+        }
+        guard let i = space.tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        recentlyClosed.append((space.id, TabState(tab)))
+        space.tabs.remove(at: i)
+        tab.unload()
+        if space.selectedTabID == tab.id {
+            let neighbor = space.tabs.indices.contains(i) ? space.tabs[i] : space.tabs.last
+            space.selectedTabID = neighbor?.id
+        }
+    }
+
+    func closeSelectedTab() {
+        if let tab = selectedTab { close(tab) }
+    }
+
+    func reopenClosedTab() {
+        guard let (spaceID, state) = recentlyClosed.popLast(),
+              let space = spaces.first(where: { $0.id == spaceID }) else { return }
+        let tab = BrowserTab(state: state)
+        space.tabs.insert(tab, at: 0)
+        select(tab)
+    }
+
+    func togglePin(_ tab: BrowserTab) {
+        guard let space = space(of: tab) else { return }
+        withAnimation(.snappy) {
+            if let i = space.pinnedTabs.firstIndex(where: { $0.id == tab.id }) {
+                space.tabs.insert(space.pinnedTabs.remove(at: i), at: 0)
+            } else if let i = space.tabs.firstIndex(where: { $0.id == tab.id }) {
+                space.pinnedTabs.append(space.tabs.remove(at: i))
+            }
+        }
+    }
+
+    func moveTabs(from offsets: IndexSet, to destination: Int) {
+        activeSpace.tabs.move(fromOffsets: offsets, toOffset: destination)
+    }
+
+    /// Cmd+1…8 pick by position across pins and tabs; Cmd+9 always picks the last tab.
+    func selectTab(number: Int) {
+        let all = activeSpace.allTabs
+        guard !all.isEmpty else { return }
+        let tab = number == 9 ? all[all.count - 1] : all.indices.contains(number - 1) ? all[number - 1] : nil
+        if let tab { select(tab) }
+    }
+
+    func tab(for webView: WKWebView) -> BrowserTab? {
+        spaces.lazy.flatMap(\.allTabs).first { $0.webView === webView }
+    }
+
+    func space(of tab: BrowserTab) -> Space? {
+        spaces.first { space in space.allTabs.contains { $0.id == tab.id } }
+    }
+
+    // MARK: Spaces
+
+    func switchSpace(to space: Space) {
+        guard space.id != activeSpaceID else { return }
+        let from = spaces.firstIndex { $0.id == activeSpaceID } ?? 0
+        let to = spaces.firstIndex { $0.id == space.id } ?? 0
+        spaceSwitchEdge = to > from ? .trailing : .leading
+        withAnimation(.snappy(duration: 0.28)) { activeSpaceID = space.id }
+    }
+
+    func switchSpace(number: Int) {
+        if spaces.indices.contains(number - 1) { switchSpace(to: spaces[number - 1]) }
+    }
+
+    func switchSpace(by offset: Int) {
+        guard let i = spaces.firstIndex(where: { $0.id == activeSpaceID }) else { return }
+        let j = i + offset
+        if spaces.indices.contains(j) { switchSpace(to: spaces[j]) }
+    }
+
+    func addSpace() {
+        // Golden-ratio hue steps keep consecutive Spaces visually distinct.
+        let hue = (activeSpace.hue + 0.618).truncatingRemainder(dividingBy: 1)
+        let space = Space(name: "Space \(spaces.count + 1)", hue: hue)
+        spaces.append(space)
+        switchSpace(to: space)
+    }
+
+    func delete(_ space: Space) {
+        guard spaces.count > 1, let i = spaces.firstIndex(where: { $0.id == space.id }) else { return }
+        if space.id == activeSpaceID { switchSpace(to: spaces[i == 0 ? 1 : i - 1]) }
+        space.allTabs.forEach { $0.unload() }
+        spaces.remove(at: i)
+        let id = space.id
+        Task { try? await WKWebsiteDataStore.remove(forIdentifier: id) }
+    }
+
+    // MARK: Persistence
+
+    /// Re-snapshots on any observed change (tabs, URLs, titles, Spaces) and writes after a short debounce.
+    func save() {
+        let snapshot = withObservationTracking { SessionSnapshot(self) } onChange: { [weak self] in
+            Task { @MainActor in self?.scheduleSave() }
+        }
+        SessionFile.write(snapshot)
+    }
+
+    private func scheduleSave() {
+        saveTask?.cancel()
+        saveTask = Task {
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { save() }
+        }
+    }
+}
