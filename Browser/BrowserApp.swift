@@ -9,9 +9,6 @@ struct BrowserApp: App {
             BrowserWindow()
                 .environment(store)
                 .frame(minWidth: 640, minHeight: 420)
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-                    store.save()
-                }
         }
         .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)

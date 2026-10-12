@@ -26,14 +26,17 @@ final class BrowserStore {
         if !spaces.contains(where: { $0.id == activeSpaceID }) { activeSpaceID = spaces[0].id }
         delegate.store = self
         save()
+        startIdleUnloading()
+        // Flush the debounced save on quit; owned by the store so it doesn't depend on any view.
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
+                                               queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.save() }
+        }
     }
 
     var activeSpace: Space { spaces.first { $0.id == activeSpaceID } ?? spaces[0] }
     var selectedTab: BrowserTab? { activeSpace.selectedTab }
 
-    func webView(for tab: BrowserTab) -> WKWebView {
-        tab.loadedWebView(configuration: space(of: tab)?.configuration ?? activeSpace.configuration, delegate: delegate)
-    }
 
     // MARK: Command field
 
@@ -58,6 +61,7 @@ final class BrowserStore {
     func select(_ tab: BrowserTab) {
         guard let space = space(of: tab) else { return }
         if space.id != activeSpaceID { switchSpace(to: space) }
+        space.selectedTab?.lastActive = Date() // idle time counts from when the user left it
         space.selectedTabID = tab.id
         tab.lastActive = Date()
     }
@@ -93,8 +97,13 @@ final class BrowserStore {
     }
 
     func reopenClosedTab() {
-        guard let (spaceID, state) = recentlyClosed.popLast(),
-              let space = spaces.first(where: { $0.id == spaceID }) else { return }
+        // Entries whose Space was deleted are skipped, not allowed to swallow the keystroke.
+        var space: Space?, state: TabState?
+        while space == nil, let entry = recentlyClosed.popLast() {
+            space = spaces.first { $0.id == entry.spaceID }
+            state = entry.tab
+        }
+        guard let space, let state else { return }
         let tab = BrowserTab(state: state)
         space.tabs.insert(tab, at: 0)
         select(tab)
@@ -185,8 +194,38 @@ final class BrowserStore {
         if space.id == activeSpaceID { switchSpace(to: spaces[i == 0 ? 1 : i - 1]) }
         space.allTabs.forEach { $0.unload() }
         spaces.remove(at: i)
+        recentlyClosed.removeAll { $0.spaceID == space.id }
         let id = space.id
-        Task { try? await WKWebsiteDataStore.remove(forIdentifier: id) }
+        // WebKit refuses to remove a store while any web view still uses it; let SwiftUI drop
+        // its last references first, then retry once before giving up loudly.
+        Task {
+            for delay in [1, 5] {
+                try? await Task.sleep(for: .seconds(delay))
+                do { return try await WKWebsiteDataStore.remove(forIdentifier: id) }
+                catch { NSLog("Removing data store for deleted Space \(id) failed: \(error)") }
+            }
+        }
+    }
+
+    // MARK: Memory
+
+    /// Tabs idle this long lose their web view (and content process) until shown again.
+    // ponytail: fixed timeout, make it a setting if 30 min proves wrong.
+    static let unloadAfter: TimeInterval = 30 * 60
+
+    func unloadIdleTabs() async {
+        let now = Date()
+        for space in spaces {
+            for tab in space.allTabs where tab.isLoaded && tab.id != selectedTab?.id
+                && now.timeIntervalSince(tab.lastActive) > Self.unloadAfter {
+                // Keep anything playing audio/video or using camera/mic.
+                guard let webView = tab.webView,
+                      await webView.requestMediaPlaybackState() != .playing,
+                      webView.cameraCaptureState == .none, webView.microphoneCaptureState == .none
+                else { continue }
+                tab.unload()
+            }
+        }
     }
 
     // MARK: Persistence
@@ -204,6 +243,15 @@ final class BrowserStore {
         saveTask = Task {
             try? await Task.sleep(for: .seconds(1))
             if !Task.isCancelled { save() }
+        }
+    }
+
+    func startIdleUnloading() {
+        Task {
+            while true {
+                try? await Task.sleep(for: .seconds(60))
+                await unloadIdleTabs()
+            }
         }
     }
 }

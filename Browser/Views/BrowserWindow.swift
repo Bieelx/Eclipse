@@ -46,21 +46,28 @@ struct ContentPanel: View {
     var body: some View {
         ZStack(alignment: .top) {
             if let tab = store.selectedTab {
-                WebViewHost(webView: store.webView(for: tab))
+                WebViewHost(tab: tab, configuration: store.activeSpace.configuration, delegate: store.delegate,
+                            takeFocus: store.commandMode == nil)
                 LoadingBar(tab: tab, hue: store.activeSpace.hue)
             } else {
                 StartPage()
             }
         }
-        .background(.background)
         .clipShape(.rect(cornerRadius: 10))
-        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+        // Shadow on a static shape, not on the hosted web view, so page scrolling never re-renders it.
+        .background {
+            RoundedRectangle(cornerRadius: 10).fill(.background)
+                .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+        }
     }
 }
 
 /// Hosts whichever tab's WKWebView is current; swapping subviews keeps every tab's page alive.
 struct WebViewHost: NSViewRepresentable {
-    let webView: WKWebView
+    let tab: BrowserTab
+    let configuration: WKWebViewConfiguration
+    let delegate: WebViewDelegate
+    let takeFocus: Bool
 
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
@@ -71,11 +78,14 @@ struct WebViewHost: NSViewRepresentable {
     }
 
     func updateNSView(_ container: NSView, context: Context) {
+        let webView = tab.loadedWebView(configuration: configuration, delegate: delegate)
         guard container.subviews.first !== webView else { return }
         container.subviews.forEach { $0.removeFromSuperview() }
         webView.frame = container.bounds
         webView.autoresizingMask = [.width, .height]
         container.addSubview(webView)
+        // A newly shown page gets the keyboard, unless the command field is taking it.
+        if takeFocus { DispatchQueue.main.async { webView.window?.makeFirstResponder(webView) } }
     }
 }
 
@@ -116,7 +126,7 @@ struct ResizeHandle: View {
         Color.clear
             .frame(width: 8)
             .contentShape(Rectangle())
-            .onHover { inside in inside ? NSCursor.resizeLeftRight.push() : NSCursor.pop() }
+            .pointerStyle(.columnResize)
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { value in

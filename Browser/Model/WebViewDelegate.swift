@@ -24,29 +24,37 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo) async -> [URL]? {
+        guard let window = webView.window else { return nil }
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
         panel.canChooseDirectories = parameters.allowsDirectories
-        return panel.runModal() == .OK ? panel.urls : nil
+        return await panel.beginSheetModal(for: window) == .OK ? panel.urls : nil
     }
+
+    // JS dialogs are window sheets, never app-modal, and tabs that aren't on screen
+    // (no window) get the default answer so a background page can't block the browser.
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo) async {
-        _ = alert(message, host: frame.request.url?.host(), buttons: ["OK"]).runModal()
+        guard let window = webView.window else { return }
+        _ = await alert(message, host: frame.request.url?.host(), buttons: ["OK"]).beginSheetModal(for: window)
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo) async -> Bool {
-        alert(message, host: frame.request.url?.host(), buttons: ["OK", "Cancel"]).runModal() == .alertFirstButtonReturn
+        guard let window = webView.window else { return false }
+        let panel = alert(message, host: frame.request.url?.host(), buttons: ["OK", "Cancel"])
+        return await panel.beginSheetModal(for: window) == .alertFirstButtonReturn
     }
 
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
                  defaultText: String?, initiatedByFrame frame: WKFrameInfo) async -> String? {
+        guard let window = webView.window else { return nil }
         let panel = alert(prompt, host: frame.request.url?.host(), buttons: ["OK", "Cancel"])
         let field = NSTextField(string: defaultText ?? "")
         field.frame.size.width = 260
         panel.accessoryView = field
-        return panel.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
+        return await panel.beginSheetModal(for: window) == .alertFirstButtonReturn ? field.stringValue : nil
     }
 
     private func alert(_ message: String, host: String?, buttons: [String]) -> NSAlert {
@@ -60,7 +68,8 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     // MARK: WKNavigationDelegate
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
-        // Cmd-click or middle-click opens a background tab, like every other browser.
+        // Cmd-click or middle-click opens a background tab. On macOS WebKit reports
+        // NSEvent button numbers here (middle = 2), unlike the iOS button mask.
         let wantsNewTab = navigationAction.modifierFlags.contains(.command) || navigationAction.buttonNumber == 2
         if wantsNewTab, navigationAction.navigationType == .linkActivated,
            let url = navigationAction.request.url, let store {
@@ -87,8 +96,16 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         Task { await Favicons.refresh(webView, in: store) }
     }
 
+    /// A visible tab reloads once its process dies; background tabs just unload, so memory
+    /// reclaimed by the system stays reclaimed and a crash-looping page can't spin forever.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        webView.reload()
+        guard let tab = store?.tab(for: webView) else { return }
+        if webView.window != nil, Date().timeIntervalSince(tab.lastCrashReload) > 10 {
+            tab.lastCrashReload = Date()
+            webView.reload()
+        } else {
+            tab.unload()
+        }
     }
 }
 

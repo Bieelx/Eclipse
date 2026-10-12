@@ -56,7 +56,14 @@ struct CommandField: View {
         }
         .glassEffect(.regular, in: .rect(cornerRadius: floating ? 16 : 10))
         .onAppear { if editing { beginEditing() } else { showCurrent() } }
-        .onChange(of: store.commandMode) { _, mode in mode == nil ? showCurrent() : beginEditing() }
+        .onChange(of: store.commandMode) { _, mode in
+            if mode == nil {
+                focused = false // otherwise a later click on the field wouldn't re-arm editing
+                showCurrent()
+            } else {
+                beginEditing()
+            }
+        }
         .onChange(of: focused) { _, isFocused in
             if isFocused, !editing { store.commandMode = .navigate }
             if !isFocused, editing { store.commandMode = nil }

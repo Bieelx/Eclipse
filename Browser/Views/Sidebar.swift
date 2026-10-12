@@ -267,7 +267,7 @@ struct PinnedTile: View {
         TabIcon(tab: tab, hue: space.hue, size: 20)
             .frame(maxWidth: .infinity)
             .frame(height: 44)
-            .opacity(tab.webView == nil && !selected ? 0.6 : 1)
+            .opacity(!tab.isLoaded && !selected ? 0.6 : 1)
             .background {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(selected ? AnyShapeStyle(.background.opacity(0.6)) : AnyShapeStyle(.primary.opacity(0.06)))

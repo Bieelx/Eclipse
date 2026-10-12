@@ -15,9 +15,11 @@ final class BrowserTab: Identifiable {
     var canGoBack = false
     var canGoForward = false
     var lastActive = Date()
+    var isLoaded = false
 
     /// Created lazily on first display so restored sessions cost no WebKit processes.
     @ObservationIgnored private(set) var webView: WKWebView?
+    @ObservationIgnored var lastCrashReload = Date.distantPast
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
 
     init(id: UUID = UUID(), url: URL?, title: String = "") {
@@ -36,13 +38,15 @@ final class BrowserTab: Identifiable {
         if let webView { return webView }
         let webView = WKWebView(frame: .zero, configuration: configuration)
         attach(webView, delegate: delegate)
-        if let url { webView.load(URLRequest(url: url)) }
+        // Load on the next turn so KVO changes don't land in the middle of a SwiftUI update.
+        if let url { DispatchQueue.main.async { webView.load(URLRequest(url: url)) } }
         return webView
     }
 
     /// Adopts a web view WebKit created for us (window.open / target=_blank).
     func attach(_ webView: WKWebView, delegate: WebViewDelegate) {
         self.webView = webView
+        isLoaded = true
         webView.uiDelegate = delegate
         webView.navigationDelegate = delegate
         webView.allowsBackForwardNavigationGestures = true
@@ -81,6 +85,7 @@ final class BrowserTab: Identifiable {
         observations = []
         webView?.removeFromSuperview()
         webView = nil
+        isLoaded = false
         isLoading = false
         progress = 0
     }

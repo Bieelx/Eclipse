@@ -35,9 +35,14 @@ nonisolated enum SessionFile {
     }
 
     static func load(from url: URL = url) -> SessionSnapshot? {
-        guard let data = try? Data(contentsOf: url),
-              let session = try? JSONDecoder().decode(SessionSnapshot.self, from: data),
-              !session.spaces.isEmpty else { return nil }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        guard let session = try? JSONDecoder().decode(SessionSnapshot.self, from: data), !session.spaces.isEmpty else {
+            // Never silently overwrite an unreadable session: set it aside for recovery.
+            let backup = url.deletingPathExtension().appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970)).json")
+            try? FileManager.default.moveItem(at: url, to: backup)
+            NSLog("Session unreadable, moved to \(backup.path)")
+            return nil
+        }
         return session
     }
 
@@ -45,7 +50,6 @@ nonisolated enum SessionFile {
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             // Atomic write: a crash mid-save never leaves a truncated session behind.
             try encoder.encode(session).write(to: url, options: .atomic)
         } catch {
