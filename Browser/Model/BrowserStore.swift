@@ -11,6 +11,8 @@ final class BrowserStore {
     var isSidebarVisible: Bool
     /// Non-nil while the command field is open; tells it whether Enter navigates or opens a tab.
     var commandMode: CommandMode?
+    /// Traffic-light cluster in window coordinates (top-left origin); the sidebar aligns to it.
+    var windowControls = CGRect(x: 14, y: 12, width: 54, height: 16)
     /// Bumped to put the keyboard back in the start page's search field.
     var startPageFocusRequest = 0
     /// Direction of the last Space switch, so the sidebar slides the right way.

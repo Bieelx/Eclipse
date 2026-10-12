@@ -18,22 +18,20 @@ struct BrowserWindow: View {
             ContentPanel()
                 .padding(.vertical, Theme.windowInset)
                 .padding(.trailing, Theme.windowInset)
-                .padding(.leading, store.isSidebarVisible ? 2 : Theme.windowInset)
+                .padding(.leading, store.isSidebarVisible ? 0 : Theme.windowInset)
         }
         .overlay(alignment: .leading) {
             // Focus mode: touching the left edge slides the sidebar in over the page, like Arc.
             if !store.isSidebarVisible {
                 if peeking {
-                    Sidebar()
-                        .padding(.trailing, Theme.windowInset - 2)
+                    Sidebar(floating: true)
                         .frame(width: sidebarWidth)
-                        .padding(.top, Theme.windowInset)
                         .background {
                             ZStack {
                                 Rectangle().fill(.regularMaterial)
                                 Theme.windowGradient(hue: store.activeSpace.hue, dark: scheme == .dark).opacity(0.35)
                             }
-                            .clipShape(.rect(cornerRadius: Theme.panelRadius + 2, style: .continuous))
+                            .clipShape(Theme.panelShape)
                             .shadow(color: .black.opacity(0.3), radius: 18, x: 4)
                         }
                         .padding(Theme.windowInset)
@@ -57,7 +55,9 @@ struct BrowserWindow: View {
             }
         }
         .animation(.snappy(duration: 0.22), value: store.commandMode != nil)
-        .background(TrafficLights(hidden: !store.isSidebarVisible))
+        .background(TrafficLights(hidden: !store.isSidebarVisible) { frame in
+            if store.windowControls != frame { store.windowControls = frame }
+        })
         .containerBackground(for: .window) {
             // Frosted window with the Space's gradient washed over it; the hue animates on Space switch.
             ZStack {
@@ -84,15 +84,14 @@ struct ContentPanel: View {
                 StartPage()
             }
         }
-        .clipShape(.rect(cornerRadius: Theme.panelRadius, style: .continuous))
+        .clipShape(Theme.panelShape)
         // Shadow on a static shape, not on the hosted web view, so page scrolling never re-renders it.
         .background {
-            RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous).fill(.background)
+            Theme.panelShape.fill(.background)
                 .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
         }
         .overlay {
-            RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous)
-                .strokeBorder(.white.opacity(0.08), lineWidth: 0.75)
+            Theme.panelShape.stroke(.white.opacity(0.08), lineWidth: 0.75)
                 .allowsHitTesting(false)
         }
     }
@@ -108,9 +107,6 @@ struct WebViewHost: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
         container.wantsLayer = true
-        container.layer?.cornerRadius = Theme.panelRadius
-        container.layer?.cornerCurve = .continuous
-        container.layer?.masksToBounds = true
         return container
     }
 
@@ -202,19 +198,37 @@ struct ResizeHandle: View {
     }
 }
 
-/// Hides the window's traffic lights in focus mode so nothing sits over the page.
+/// Hides the window's traffic lights in focus mode, and reports where the system put them so
+/// the sidebar can align its margins and top row to them instead of guessing.
 struct TrafficLights: NSViewRepresentable {
     let hidden: Bool
+    let report: (CGRect) -> Void
 
-    func makeNSView(context: Context) -> NSView { NSView() }
+    func makeNSView(context: Context) -> NSView { PassthroughView() }
 
     func updateNSView(_ view: NSView, context: Context) {
-        let hidden = hidden
+        let hidden = hidden, report = report
         // The view has no window during its first update pass.
         DispatchQueue.main.async {
-            for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-                view.window?.standardWindowButton(kind)?.isHidden = hidden
+            guard let window = view.window, let content = window.contentView else { return }
+            if window.toolbar == nil {
+                // An empty unified toolbar gives the window macOS 26's native chrome metrics: taller
+                // title area, traffic lights inset like Finder/Safari, larger concentric corners.
+                let toolbar = NSToolbar(identifier: "browser")
+                window.toolbar = toolbar
+                window.toolbarStyle = .unified
+                window.titleVisibility = .hidden
+                window.titlebarAppearsTransparent = true
             }
+            var cluster = CGRect.null
+            for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                guard let button = window.standardWindowButton(kind) else { continue }
+                button.isHidden = hidden
+                cluster = cluster.union(content.convert(button.bounds, from: button))
+            }
+            guard !cluster.isNull else { return }
+            if !content.isFlipped { cluster.origin.y = content.bounds.height - cluster.maxY }
+            report(cluster.integral)
         }
     }
 }

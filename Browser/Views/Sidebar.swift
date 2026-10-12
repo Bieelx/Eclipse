@@ -2,55 +2,142 @@ import SwiftUI
 
 struct Sidebar: View {
     @Environment(BrowserStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// True when shown over the page in focus mode, inside its own rounded panel.
+    var floating = false
 
     var body: some View {
+        let margin = floating ? Theme.floatingMargin : Theme.margin(store.windowControls)
         VStack(alignment: .leading, spacing: 10) {
-            TopBar()
+            TopBar(floating: floating, margin: margin)
             CommandField(floating: false)
-            SpaceTabs(space: store.activeSpace)
-                .id(store.activeSpaceID)
-                .transition(reduceMotion ? AnyTransition.opacity : .push(from: store.spaceSwitchEdge))
+            SpacePager()
             BottomBar()
         }
-        .padding(.leading, Theme.windowInset)
-        .padding(.trailing, 2)
-        .padding(.bottom, Theme.windowInset + 2)
+        .padding(.leading, margin)
+        .padding(.trailing, floating ? margin : Theme.windowInset)
+        .padding(.top, floating ? Theme.floatingMargin : 0)
+        .padding(.bottom, margin)
         .clipped()
-        .background(SpaceSwipe { store.switchSpace(by: $0) })
     }
 }
 
-/// Two-finger horizontal trackpad swipe over the sidebar switches Space. SwiftUI on macOS has no swipe
-/// gesture, so this watches scroll events without consuming them: the tab list still scrolls, and the
-/// web view's own back/forward swipe is untouched because only events over the sidebar count.
+/// The active Space's tabs. A two-finger horizontal swipe drags them with the fingers, with the
+/// neighbouring Spaces sliding in alongside, and settles on release by distance and speed.
+struct SpacePager: View {
+    @Environment(BrowserStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var offset: CGFloat = 0
+    @State private var swiping = false
+    @State private var settling = false
+    @State private var swipeCommitted = false
+    @State private var width: CGFloat = 260
+    private let gap: CGFloat = 24
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if swiping, let prev = neighbor(-1) {
+                SpaceTabs(space: prev).offset(x: offset - width - gap).transition(.identity)
+            }
+            SpaceTabs(space: store.activeSpace)
+                .id(store.activeSpaceID)
+                .transition(swipeCommitted ? .identity
+                            : reduceMotion ? .opacity : .push(from: store.spaceSwitchEdge))
+                .offset(x: offset)
+            if swiping, let next = neighbor(1) {
+                SpaceTabs(space: next).offset(x: offset + width + gap).transition(.identity)
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .background(SpaceSwipe(begin: begin, change: change, end: end))
+    }
+
+    private func neighbor(_ step: Int) -> Space? {
+        guard let i = store.spaces.firstIndex(where: { $0.id == store.activeSpaceID }),
+              store.spaces.indices.contains(i + step) else { return nil }
+        return store.spaces[i + step]
+    }
+
+    private func begin() -> Bool {
+        guard !settling, store.spaces.count > 1 else { return false }
+        swiping = true
+        return true
+    }
+
+    /// `dx` is the total finger travel; past the first or last Space it rubber-bands.
+    private func change(_ dx: CGFloat) {
+        let hasTarget = neighbor(dx < 0 ? 1 : -1) != nil
+        offset = hasTarget ? max(-width, min(width, dx)) : dx / (1 + abs(dx) / (width * 0.4)) * 0.5
+    }
+
+    private func end(_ velocity: CGFloat) {
+        let step = offset < 0 ? 1 : -1 // fingers moved left: next Space
+        let projected = offset + velocity * 0.12
+        guard let target = neighbor(step), abs(projected) > width * 0.3, projected.sign == offset.sign else {
+            settling = true
+            withAnimation(.spring(duration: 0.32, bounce: 0.12)) { offset = 0 } completion: {
+                swiping = false
+                settling = false
+            }
+            return
+        }
+        settling = true
+        withAnimation(.snappy(duration: 0.26)) { offset = -CGFloat(step) * (width + gap) } completion: {
+            // The neighbour is now exactly where the active Space sits: swap them without motion.
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) {
+                swipeCommitted = true
+                offset = 0
+                swiping = false
+            }
+            store.switchSpace(to: target)
+            DispatchQueue.main.async {
+                swipeCommitted = false
+                settling = false
+            }
+        }
+    }
+}
+
+/// Watches trackpad scroll events that start over the pager. Once a gesture proves horizontal it is
+/// consumed (so the tab list doesn't jitter) and reported as finger travel; vertical gestures pass
+/// through untouched, and the trailing momentum of a swipe is swallowed.
 struct SpaceSwipe: NSViewRepresentable {
-    let onSwipe: (Int) -> Void
+    let begin: () -> Bool
+    let change: (CGFloat) -> Void
+    let end: (CGFloat) -> Void
 
     func makeNSView(context: Context) -> NSView {
-        let view = NSView()
+        let view = PassthroughView()
         context.coordinator.view = view
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) { context.coordinator.onSwipe = onSwipe }
+    func updateNSView(_ view: NSView, context: Context) {
+        context.coordinator.callbacks = (begin, change, end)
+    }
 
     static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.stop() }
 
-    func makeCoordinator() -> Coordinator { Coordinator(onSwipe: onSwipe) }
+    func makeCoordinator() -> Coordinator { Coordinator(callbacks: (begin, change, end)) }
 
     final class Coordinator {
-        weak var view: NSView?
-        var onSwipe: (Int) -> Void
-        private var monitor: Any?
-        private var delta = CGSize.zero
-        private var armed = false
+        enum Axis { case idle, undecided, horizontal, vertical }
 
-        init(onSwipe: @escaping (Int) -> Void) {
-            self.onSwipe = onSwipe
+        weak var view: NSView?
+        var callbacks: (begin: () -> Bool, change: (CGFloat) -> Void, end: (CGFloat) -> Void)
+        private var monitor: Any?
+        private var axis = Axis.idle
+        private var travel = CGSize.zero
+        private var velocity: CGFloat = 0
+        private var lastTimestamp: TimeInterval = 0
+        private var swallowMomentum = false
+
+        init(callbacks: (begin: () -> Bool, change: (CGFloat) -> Void, end: (CGFloat) -> Void)) {
+            self.callbacks = callbacks
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                self?.handle(event)
-                return event
+                self?.handle(event) ?? event
             }
         }
 
@@ -59,24 +146,65 @@ struct SpaceSwipe: NSViewRepresentable {
             monitor = nil
         }
 
-        private func handle(_ event: NSEvent) {
-            // Trackpad gestures only; mouse wheels have no precise deltas or phases.
-            guard event.hasPreciseScrollingDeltas, let view, event.window === view.window,
-                  view.bounds.contains(view.convert(event.locationInWindow, from: nil)) else { return }
+        private func handle(_ event: NSEvent) -> NSEvent? {
+            // Trackpads only: mouse wheels have no precise deltas or gesture phases.
+            guard event.hasPreciseScrollingDeltas else { return event }
+            if !event.momentumPhase.isEmpty { return swallowMomentum ? nil : event }
+
+            // Finger direction regardless of the user's natural-scrolling setting.
+            let sign: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1
+            let dx = event.scrollingDeltaX * sign, dy = event.scrollingDeltaY * sign
+
             switch event.phase {
+            case .mayBegin:
+                swallowMomentum = false
+                return event
             case .began:
-                delta = .zero
-                armed = true
-            case .changed where armed:
-                delta.width += event.scrollingDeltaX
-                delta.height += event.scrollingDeltaY
-                guard abs(delta.width) > 60, abs(delta.width) > 2 * abs(delta.height) else { return }
-                armed = false // at most one switch per gesture
-                // Deltas already follow the system scroll direction: with natural scrolling,
-                // fingers moving left give negative X, which goes to the next Space, like Arc.
-                onSwipe(delta.width < 0 ? 1 : -1)
+                swallowMomentum = false
+                guard let view, event.window == nil || event.window === view.window,
+                      view.bounds.contains(view.convert(event.locationInWindow, from: nil)) else {
+                    axis = .idle
+                    return event
+                }
+                axis = .undecided
+                travel = CGSize(width: dx, height: dy)
+                velocity = 0
+                lastTimestamp = event.timestamp
+                return event
+            case .changed:
+                switch axis {
+                case .idle, .vertical:
+                    return event
+                case .undecided:
+                    travel.width += dx
+                    travel.height += dy
+                    guard hypot(travel.width, travel.height) >= 8 else { return event }
+                    // Decide once: clearly sideways becomes a Space swipe, anything else stays a scroll.
+                    if abs(travel.width) > abs(travel.height) * 1.5, callbacks.begin() {
+                        axis = .horizontal
+                        callbacks.change(travel.width)
+                        return nil
+                    }
+                    axis = .vertical
+                    return event
+                case .horizontal:
+                    travel.width += dx
+                    let dt = max(event.timestamp - lastTimestamp, 1.0 / 240)
+                    lastTimestamp = event.timestamp
+                    velocity = velocity * 0.6 + (dx / dt) * 0.4
+                    callbacks.change(travel.width)
+                    return nil
+                }
+            case .ended, .cancelled:
+                defer { axis = .idle }
+                guard axis == .horizontal else { return event }
+                swallowMomentum = true
+                // A pause before lifting the fingers means "no fling".
+                let stale = event.timestamp - lastTimestamp > 0.08
+                callbacks.end(event.phase == .cancelled || stale ? 0 : velocity)
+                return nil
             default:
-                break // momentum, end, cancel
+                return event
             }
         }
     }
@@ -85,12 +213,16 @@ struct SpaceSwipe: NSViewRepresentable {
 /// Traffic-light row: sidebar toggle on the left, navigation on the right, all round glass.
 struct TopBar: View {
     @Environment(BrowserStore.self) private var store
+    let floating: Bool
+    let margin: CGFloat
 
     var body: some View {
         let tab = store.selectedTab
         let docked = store.isSidebarVisible
-        HStack(spacing: 6) {
-            if docked { Color.clear.frame(width: 64) } // the window's traffic lights sit here
+        let lights = store.windowControls
+        HStack(spacing: 8) {
+            // Docked, the row shares the title area with the traffic lights and centres on them.
+            if !floating { Color.clear.frame(width: max(0, lights.maxX + 12 - margin)) }
             GlassCircleButton(symbol: "sidebar.left", label: docked ? "Hide Sidebar" : "Keep Sidebar Open") {
                 withAnimation(.snappy(duration: 0.3)) { store.isSidebarVisible.toggle() }
             }
@@ -108,8 +240,7 @@ struct TopBar: View {
                     .disabled(tab?.isLoaded != true)
             }
         }
-        .frame(height: 34)
-        .padding(.top, 1)
+        .frame(height: floating ? Theme.controlSize : max(Theme.controlSize, lights.midY * 2))
         .animation(.snappy(duration: 0.2), value: tab?.canGoForward)
     }
 }
