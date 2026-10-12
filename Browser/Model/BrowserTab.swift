@@ -51,7 +51,9 @@ final class BrowserTab: Identifiable {
         webView.navigationDelegate = delegate
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
+        #if DEBUG
         webView.isInspectable = true
+        #endif
         // WebKit posts these KVO changes on the main thread.
         observations = [
             webView.observe(\.title) { [weak self] wv, _ in
