@@ -16,9 +16,24 @@ nonisolated struct SpaceState: Codable, Equatable {
     var id: UUID
     var name: String
     var hue: Double
+    var essentials: [TabState] = []
     var pinned: [TabState]
     var tabs: [TabState]
     var selectedTabID: UUID?
+}
+
+nonisolated extension SpaceState {
+    /// Sessions saved before Essentials existed have no `essentials` key; they must still load.
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        hue = try c.decode(Double.self, forKey: .hue)
+        essentials = try c.decodeIfPresent([TabState].self, forKey: .essentials) ?? []
+        pinned = try c.decode([TabState].self, forKey: .pinned)
+        tabs = try c.decode([TabState].self, forKey: .tabs)
+        selectedTabID = try c.decodeIfPresent(UUID.self, forKey: .selectedTabID)
+    }
 }
 
 nonisolated struct TabState: Codable, Equatable {
