@@ -122,9 +122,35 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     }
 }
 
-/// Saves downloads straight into ~/Downloads without prompting.
+enum DownloadState { case running, finished, failed }
+
+@Observable
+final class DownloadItem: Identifiable {
+    let id = UUID()
+    let filename: String
+    let destination: URL
+    var state = DownloadState.running
+    /// Nil while the total size is unknown.
+    var fraction: Double?
+
+    init(filename: String, destination: URL) {
+        self.filename = filename
+        self.destination = destination
+    }
+}
+
+/// Saves downloads straight into ~/Downloads without prompting and lists them, newest first.
+@Observable
 final class Downloads: NSObject, WKDownloadDelegate {
     static let shared = Downloads()
+    static let limit = 20
+
+    private(set) var items: [DownloadItem] = []
+    var hasActive: Bool { items.contains { $0.state == .running } }
+
+    @ObservationIgnored private var active: [ObjectIdentifier: (item: DownloadItem, observation: NSKeyValueObservation)] = [:]
+    /// Paths handed to downloads still in flight, so two same-named files can't pick the same one.
+    @ObservationIgnored private var reserved: Set<String> = []
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String) async -> URL? {
@@ -132,14 +158,53 @@ final class Downloads: NSObject, WKDownloadDelegate {
         var url = folder.appending(path: suggestedFilename)
         let base = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
         var n = 1
-        while FileManager.default.fileExists(atPath: url.path) {
+        while FileManager.default.fileExists(atPath: url.path) || reserved.contains(url.path) {
             n += 1
             url = folder.appending(path: ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)")
         }
+        reserved.insert(url.path)
+
+        let item = DownloadItem(filename: url.lastPathComponent, destination: url)
+        let observation = Self.observe(download.progress) { [weak item] fraction in
+            Task { @MainActor in
+                if let item, item.state == .running, item.fraction != fraction { item.fraction = fraction }
+            }
+        }
+        active[ObjectIdentifier(download)] = (item, observation)
+        items.insert(item, at: 0)
+        // Forget the oldest settled entries past the limit; running ones always stay.
+        let settled = items.filter { $0.state != .running }.dropFirst(Self.limit).map(\.id)
+        items.removeAll { settled.contains($0.id) }
         return url
     }
 
     func downloadDidFinish(_ download: WKDownload) {
+        settle(download, as: .finished)
         NSSound(named: "Glass")?.play()
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
+        settle(download, as: .failed)
+    }
+
+    /// Removes finished and failed entries from the list; files on disk are untouched.
+    func clear() {
+        items.removeAll { $0.state != .running }
+    }
+
+    /// Nonisolated so the KVO callback carries no main-actor assumption: progress may change on any thread.
+    /// Reports whole percents only (nil while the size is unknown) to keep UI updates rare.
+    nonisolated private static func observe(_ progress: Progress,
+                                            _ update: @escaping @Sendable (Double?) -> Void) -> NSKeyValueObservation {
+        progress.observe(\.fractionCompleted, options: [.initial]) { progress, _ in
+            update(progress.totalUnitCount > 0 ? (progress.fractionCompleted * 100).rounded() / 100 : nil)
+        }
+    }
+
+    private func settle(_ download: WKDownload, as state: DownloadState) {
+        guard let (item, _) = active.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        reserved.remove(item.destination.path)
+        item.state = state
+        if state == .finished { item.fraction = 1 }
     }
 }
