@@ -1,6 +1,6 @@
 # Zen → Browser migration inventory
 
-Status: research only. No importer exists yet. Snapshot taken 2026-10-12 while Zen was **running**.
+Status: Spaces, pins, Essentials and open tabs are importable via File > Import from Zen… (`Browser/Model/ZenImport.swift`, check: `scripts/check-zen.sh`). Other categories remain research only. Snapshot taken 2026-10-12 while Zen was **running**.
 
 Method: read-only. SQLite files were opened with `?immutable=1&mode=ro` (one count was repeated on a temporary copy that included the WAL file, then the copy was deleted). The `mozLz4` files were decoded with a decoder written using only the Python standard library. This document records file names, schemas, key names and aggregate counts only. It contains no URLs, titles, hosts, cookie values or credentials. `logins.json`, `logins.db`, `key4.db` and `cert9.db` were **not opened**.
 
