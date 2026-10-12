@@ -2,9 +2,20 @@
 
 Native macOS browser project using Swift, SwiftUI, and the system WebKit. Minimum deployment target: macOS 26.
 
-Current milestone: **Phase 0 credential compatibility probe**. The browser MVP has not been built. Successful iCloud Passwords, verification-code, and passkey authentication have not been established.
+Current milestone: **Phase 1 MVP** (`Browser` scheme). Apple Passwords integration is still unresolved: successful iCloud Passwords, verification-code, and passkey authentication have not been established (see Phase 0 below).
 
-Open `Browser.xcodeproj` in Xcode and select the `PasswordProbe` scheme, or build from the repository root:
+```sh
+./scripts/build.sh            # builds build/DerivedData/Build/Products/Debug/Browser.app
+./scripts/check-address.sh    # runnable check for URL/search parsing
+```
+
+Shortcuts: ⌘T new tab, ⌘L address, ⌘W close, ⇧⌘T reopen, ⌘D pin, ⌘S focus mode (hide sidebar), ⌘1–9 tabs, ⌃1–9 / ⌥⌘←→ Spaces, ⌃⌘N new Space, ⌘[ ⌘] ⌘R navigation.
+
+Session is stored at `~/Library/Application Support/Browser/session.json` (URLs, titles and layout only). Each Space has its own persistent website data store.
+
+## Phase 0: credential probe
+
+Select the `PasswordProbe` scheme, or:
 
 ```sh
 ./scripts/build-probe.sh
