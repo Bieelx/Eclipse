@@ -1,0 +1,8 @@
+{"activeSpaceID":"11FA0C5A-1AAE-40FB-8A09-07B59FBA3131","sidebarVisible":true,"spaces":[
+{"hue":0.6,"id":"11FA0C5A-1AAE-40FB-8A09-07B59FBA3131","name":"Personal",
+"essentials":[{"id":"A1FA0C5A-1AAE-40FB-8A09-07B59FBA3131","url":"https://github.com/","title":"GitHub"},{"id":"A2FA0C5A-1AAE-40FB-8A09-07B59FBA3131","url":"https://www.wikipedia.org/","title":"Wikipedia"}],
+"pinned":[{"id":"22FA0C5A-1AAE-40FB-8A09-07B59FBA3131","url":"https://www.iana.org/","title":"Internet Assigned Numbers Authority"}],
+"tabs":[{"id":"33FA0C5A-1AAE-40FB-8A09-07B59FBA3131","url":"https://example.com/","title":"Example Domain"},{"id":"34FA0C5A-1AAE-40FB-8A09-07B59FBA3131","url":"https://developer.apple.com/","title":"Apple Developer"},{"id":"35FA0C5A-1AAE-40FB-8A09-07B59FBA3131","url":"https://www.swift.org/","title":"Swift.org - Welcome to Swift"}],
+"selectedTabID":"33FA0C5A-1AAE-40FB-8A09-07B59FBA3131"},
+{"hue":0.3,"id":"21FA0C5A-1AAE-40FB-8A09-07B59FBA3131","name":"Work","pinned":[],"tabs":[]},
+{"hue":0.85,"id":"31FA0C5A-1AAE-40FB-8A09-07B59FBA3131","name":"Fun","pinned":[],"tabs":[]}]}

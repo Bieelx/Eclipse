@@ -44,6 +44,8 @@ nonisolated struct TabState: Codable, Equatable {
 
 nonisolated enum SessionFile {
     static var url: URL {
+        // Lets UI snapshots and smoke runs use a throwaway session instead of the real one.
+        if let path = ProcessInfo.processInfo.environment["BROWSER_SESSION"] { return URL(filePath: path) }
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "Browser", directoryHint: .isDirectory)
         return folder.appending(path: "session.json")

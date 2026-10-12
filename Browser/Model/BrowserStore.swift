@@ -27,6 +27,9 @@ final class BrowserStore {
         delegate.store = self
         save()
         startIdleUnloading()
+        #if DEBUG
+        Snapshot.scheduleIfRequested()
+        #endif
         // Flush the debounced save on quit; owned by the store so it doesn't depend on any view.
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
                                                queue: .main) { [weak self] _ in
