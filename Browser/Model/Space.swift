@@ -62,6 +62,8 @@ final class Space: Identifiable {
         configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: id)
         configuration.preferences.isElementFullscreenEnabled = true
         configuration.preferences.isFraudulentWebsiteWarningEnabled = true
+        // macOS defaults to true: any script could open tabs. Like Safari, popups now need a user click.
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.upgradeKnownHostsToHTTPS = true
         // Popups inherit this: WebKit hands createWebViewWith a copy of the opener's configuration.
         configuration.applicationNameForUserAgent = Self.safariUserAgentSuffix

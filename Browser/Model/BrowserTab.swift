@@ -20,6 +20,8 @@ final class BrowserTab: Identifiable {
     /// Created lazily on first display so restored sessions cost no WebKit processes.
     @ObservationIgnored private(set) var webView: WKWebView?
     @ObservationIgnored var lastCrashReload = Date.distantPast
+    /// The tab whose window.open created this one; selected again when this popup closes.
+    @ObservationIgnored var openerID: UUID?
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
 
     init(id: UUID = UUID(), url: URL?, title: String = "") {
