@@ -117,7 +117,7 @@ struct NavigationButtons: View {
     }
 }
 
-/// Pinned tiles, then the regular tab list, for one Space.
+/// Essential tiles, then one scrolling list: pinned rows, a divider, New Tab and the regular tabs.
 struct SpaceTabs: View {
     @Environment(BrowserStore.self) private var store
     let space: Space
@@ -125,49 +125,66 @@ struct SpaceTabs: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !space.pinnedTabs.isEmpty {
+            if !space.essentials.isEmpty {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 6)], spacing: 6) {
-                    ForEach(space.pinnedTabs) { tab in PinnedTile(tab: tab, space: space) }
+                    ForEach(space.essentials) { tab in EssentialTile(tab: tab, space: space) }
                 }
-                .tabDrop(store) { store.pin($0, at: .max) } // gaps between tiles append
-                Divider().padding(.horizontal, 6)
+                .tabDrop(store) { store.place($0, in: .essentials, at: .max) } // gaps between tiles append
             } else if draggingTab {
-                PinDropZone()
+                DropZone(title: "Drop to Add to Essentials", systemImage: "star") {
+                    store.place($0, in: .essentials, at: 0)
+                }
             }
-            Button { store.commandMode = .newTab } label: {
-                Label("New Tab", systemImage: "plus")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .frame(height: 30)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
 
             List {
-                ForEach(space.tabs) { tab in
-                    TabRow(tab: tab, space: space)
-                        .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                        .itemProvider {
-                            trackDrag()
-                            return NSItemProvider(object: tab.id.uuidString as NSString)
-                        }
+                Section {
+                    ForEach(space.pinnedTabs) { tab in row(tab) }
+                        .onMove { store.moveTabs(in: .pinned, from: $0, to: $1) }
+                        .dropDestination(for: String.self) { drop($0, in: .pinned, at: $1) }
+                    if space.pinnedTabs.isEmpty && draggingTab {
+                        DropZone(title: "Drop to Pin", systemImage: "pin") { store.place($0, in: .pinned, at: 0) }
+                            .sidebarRow()
+                    }
                 }
-                .onMove { store.moveTabs(from: $0, to: $1) }
-                // Pinned tiles dropped into the list unpin; reordering stays with onMove.
-                .dropDestination(for: String.self) { ids, index in
-                    guard let tab = ids.first.flatMap(store.tab(id:)),
-                          space.pinnedTabs.contains(where: { $0.id == tab.id }) else { return }
-                    store.unpin(tab, at: index)
+                Section {
+                    if !space.pinnedTabs.isEmpty {
+                        Divider().padding(.horizontal, 6).padding(.vertical, 3).sidebarRow()
+                    }
+                    Button { store.commandMode = .newTab } label: {
+                        Label("New Tab", systemImage: "plus")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10)
+                            .frame(height: 30)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                    .sidebarRow()
+                    ForEach(space.tabs) { tab in row(tab) }
+                        .onMove { store.moveTabs(in: .tabs, from: $0, to: $1) }
+                        .dropDestination(for: String.self) { drop($0, in: .tabs, at: $1) }
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .animation(.snappy(duration: 0.25), value: space.tabs.map(\.id))
+            .animation(.snappy(duration: 0.25), value: space.allTabs.map(\.id))
         }
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func row(_ tab: BrowserTab) -> some View {
+        TabRow(tab: tab, space: space)
+            .sidebarRow()
+            .itemProvider {
+                trackDrag()
+                return NSItemProvider(object: tab.id.uuidString as NSString)
+            }
+    }
+
+    /// Tabs dropped in from another section move here; reordering within a section stays with onMove.
+    private func drop(_ ids: [String], in section: TabSection, at index: Int) {
+        guard let tab = ids.first.flatMap(store.tab(id:)), space.section(of: tab) != section else { return }
+        store.place(tab, in: section, at: index)
     }
 
     /// SwiftUI reports no drag end, but a drag lasts exactly as long as the mouse button is held.
@@ -180,13 +197,16 @@ struct SpaceTabs: View {
     }
 }
 
-/// Target for the first pin, shown only while a tab is being dragged.
-struct PinDropZone: View {
+/// Target for an empty section, shown only while a tab row is being dragged.
+struct DropZone: View {
     @Environment(BrowserStore.self) private var store
+    let title: String
+    let systemImage: String
+    let action: (BrowserTab) -> Void
     @State private var targeted = false
 
     var body: some View {
-        Label("Drop to Pin", systemImage: "pin")
+        Label(title, systemImage: systemImage)
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(targeted ? Color.accentColor : .secondary)
             .frame(maxWidth: .infinity)
@@ -198,7 +218,7 @@ struct PinDropZone: View {
                                   style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
             }
             .animation(.snappy(duration: 0.2), value: targeted)
-            .tabDrop(store, isTargeted: { targeted = $0 }) { store.pin($0, at: 0) }
+            .tabDrop(store, isTargeted: { targeted = $0 }, action: action)
             .transition(.opacity)
     }
 }
@@ -213,6 +233,13 @@ extension View {
             return true
         } isTargeted: { isTargeted($0) }
     }
+
+    /// Plain list row: no insets, separator or background, so rows look like the rest of the sidebar.
+    func sidebarRow() -> some View {
+        listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
 }
 
 struct TabRow: View {
@@ -223,8 +250,10 @@ struct TabRow: View {
 
     var body: some View {
         let selected = space.selectedTabID == tab.id
+        let pinned = space.section(of: tab) != .tabs
         HStack(spacing: 8) {
             TabIcon(tab: tab, hue: space.hue, size: 16)
+                .opacity(pinned && !tab.isLoaded && !selected ? 0.6 : 1)
             Text(tab.displayTitle)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -235,7 +264,7 @@ struct TabRow: View {
                         .frame(width: 18, height: 18)
                 }
                 .buttonStyle(.borderless)
-                .help("Close Tab")
+                .help(pinned ? "Unload Tab" : "Close Tab")
             }
         }
         .font(.system(size: 13))
@@ -256,7 +285,7 @@ struct TabRow: View {
     }
 }
 
-struct PinnedTile: View {
+struct EssentialTile: View {
     @Environment(BrowserStore.self) private var store
     let tab: BrowserTab
     let space: Space
@@ -280,9 +309,9 @@ struct PinnedTile: View {
             .contentShape(Rectangle())
             .onTapGesture { store.select(tab) }
             .draggable(tab.id.uuidString)
-            // Dropping on a tile takes its slot: pins a dragged row, or reorders pins.
+            // Dropping on a tile takes its slot: adds a dragged row, or reorders Essentials.
             .tabDrop(store, isTargeted: { targeted = $0 }) { dropped in
-                store.pin(dropped, at: space.pinnedTabs.firstIndex { $0.id == tab.id } ?? .max)
+                store.place(dropped, in: .essentials, at: space.essentials.firstIndex { $0.id == tab.id } ?? .max)
             }
             .help(tab.displayTitle)
             .contextMenu { TabMenu(tab: tab) }
@@ -325,15 +354,24 @@ struct TabMenu: View {
     let tab: BrowserTab
 
     var body: some View {
-        let pinned = store.space(of: tab)?.pinnedTabs.contains { $0.id == tab.id } == true
-        Button(pinned ? "Unpin" : "Pin") { store.togglePin(tab) }
+        let section = store.space(of: tab)?.section(of: tab)
+        if section == .essentials {
+            Button("Remove from Essentials") { store.place(tab, in: .tabs, at: 0) }
+        } else {
+            Button("Add to Essentials") { store.place(tab, in: .essentials, at: .max) }
+        }
+        if section == .pinned {
+            Button("Unpin") { store.place(tab, in: .tabs, at: 0) }
+        } else {
+            Button("Pin") { store.place(tab, in: .pinned, at: .max) }
+        }
         Button("Copy Link") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(tab.url?.absoluteString ?? "", forType: .string)
         }
         .disabled(tab.url == nil)
         Divider()
-        Button(pinned ? "Unload" : "Close Tab") { store.close(tab) }
+        Button(section == .tabs ? "Close Tab" : "Unload") { store.close(tab) }
     }
 }
 

@@ -76,8 +76,8 @@ final class BrowserStore {
 
     func close(_ tab: BrowserTab) {
         guard let space = space(of: tab) else { return }
-        if space.pinnedTabs.contains(where: { $0.id == tab.id }) {
-            // Closing a pinned tab only unloads it; pins stay until unpinned.
+        if space.section(of: tab) != .tabs {
+            // Closing an Essential or pinned tab only unloads it; it stays until unpinned.
             tab.unload()
             if space.selectedTabID == tab.id { space.selectedTabID = space.tabs.first?.id }
             return
@@ -109,38 +109,29 @@ final class BrowserStore {
         select(tab)
     }
 
+    /// Essentials count as pinned: Cmd+D sends them, like pins, to the top of the regular list.
     func togglePin(_ tab: BrowserTab) {
-        if space(of: tab)?.pinnedTabs.contains(where: { $0.id == tab.id }) == true {
-            unpin(tab, at: 0)
+        if space(of: tab)?.section(of: tab) == .tabs {
+            place(tab, in: .pinned, at: .max)
         } else {
-            pin(tab, at: .max)
+            place(tab, in: .tabs, at: 0)
         }
     }
 
-    /// Puts `tab` at position `index` among the pins: pins a regular tab or reorders a pinned one.
-    func pin(_ tab: BrowserTab, at index: Int) { place(tab, pinned: true, at: index) }
-
-    /// Puts `tab` at position `index` in the regular list, unpinning it if needed.
-    func unpin(_ tab: BrowserTab, at index: Int) { place(tab, pinned: false, at: index) }
-
-    private func place(_ tab: BrowserTab, pinned: Bool, at index: Int) {
+    /// Puts `tab` at position `index` in `section`, moving it out of its current one or reordering it.
+    func place(_ tab: BrowserTab, in section: TabSection, at index: Int) {
         guard let space = space(of: tab) else { return }
         withAnimation(.snappy) {
-            space.pinnedTabs.removeAll { $0.id == tab.id }
-            space.tabs.removeAll { $0.id == tab.id }
-            if pinned {
-                space.pinnedTabs.insert(tab, at: min(index, space.pinnedTabs.count))
-            } else {
-                space.tabs.insert(tab, at: min(index, space.tabs.count))
-            }
+            for other in TabSection.allCases { space[keyPath: other.list].removeAll { $0.id == tab.id } }
+            space[keyPath: section.list].insert(tab, at: min(index, space[keyPath: section.list].count))
         }
     }
 
-    func moveTabs(from offsets: IndexSet, to destination: Int) {
-        activeSpace.tabs.move(fromOffsets: offsets, toOffset: destination)
+    func moveTabs(in section: TabSection, from offsets: IndexSet, to destination: Int) {
+        activeSpace[keyPath: section.list].move(fromOffsets: offsets, toOffset: destination)
     }
 
-    /// Cmd+1…8 pick by position across pins and tabs; Cmd+9 always picks the last tab.
+    /// Cmd+1…8 pick by position across Essentials, pins and tabs; Cmd+9 always picks the last tab.
     func selectTab(number: Int) {
         let all = activeSpace.allTabs
         guard !all.isEmpty else { return }
