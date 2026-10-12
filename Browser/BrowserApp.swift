@@ -38,9 +38,9 @@ struct BrowserCommands: Commands {
             Divider()
             Button("Pin / Unpin Tab") { if let t = store.selectedTab { store.togglePin(t) } }.keyboardShortcut("d")
             Divider()
-            Button("Zoom In") { zoom(by: 0.1) }.keyboardShortcut("+")
-            Button("Zoom Out") { zoom(by: -0.1) }.keyboardShortcut("-")
-            Button("Actual Size") { store.selectedTab?.webView?.pageZoom = 1 }.keyboardShortcut("0")
+            Button("Zoom In") { store.stepZoom(1) }.keyboardShortcut("+")
+            Button("Zoom Out") { store.stepZoom(-1) }.keyboardShortcut("-")
+            Button("Actual Size") { store.stepZoom(0) }.keyboardShortcut("0")
             Divider()
             ForEach(1...9, id: \.self) { n in
                 Button(n == 9 ? "Last Tab" : "Tab \(n)") { store.selectTab(number: n) }
@@ -63,10 +63,5 @@ struct BrowserCommands: Commands {
             }
             .keyboardShortcut("s")
         }
-    }
-
-    private func zoom(by delta: Double) {
-        guard let webView = store.selectedTab?.webView else { return }
-        webView.pageZoom = min(3, max(0.3, webView.pageZoom + delta))
     }
 }
