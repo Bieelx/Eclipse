@@ -1,0 +1,225 @@
+Command line invocation:
+    /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project Browser.xcodeproj -scheme PasswordProbe -configuration Debug -derivedDataPath build/SDK26Validation SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk build
+
+Build settings from command line:
+    SDKROOT = /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+
+--- xcodebuild: WARNING: Using the first of multiple matching destinations:
+{ platform:macOS, arch:arm64, id:00008112-001109E60E41A01E, name:My Mac }
+{ platform:macOS, arch:x86_64, id:00008112-001109E60E41A01E, name:My Mac }
+{ platform:macOS, name:Any Mac }
+ComputePackagePrebuildTargetDependencyGraph
+
+Prepare packages
+
+CreateBuildRequest
+
+SendProjectDescription
+
+CreateBuildOperation
+
+ComputeTargetDependencyGraph
+note: Building targets in dependency order
+note: Target dependency graph (1 target)
+    Target 'PasswordProbe' in project 'Browser' (no dependencies)
+
+GatherProvisioningInputs
+
+CreateBuildDescription
+
+ExecuteExternalTool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -v -E -dM -isysroot /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk -x c -c /dev/null
+
+ExecuteExternalTool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc --version
+
+ExecuteExternalTool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/ld -version_details
+
+Build description signature: 87f4eafac25544cbf8214858c7cdffc6
+Build description path: /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/XCBuildData/87f4eafac25544cbf8214858c7cdffc6.xcbuilddata
+CreateBuildDirectory /Users/bieelx/Dev/browser/build/SDK26Validation/SDKExplicitPrecompiledModules
+    cd /Users/bieelx/Dev/browser/Browser.xcodeproj
+    builtin-create-build-directory /Users/bieelx/Dev/browser/build/SDK26Validation/SDKExplicitPrecompiledModules
+
+CreateBuildDirectory /Users/bieelx/Dev/browser/build/SDK26Validation/ModuleCache.noindex
+    cd /Users/bieelx/Dev/browser/Browser.xcodeproj
+    builtin-create-build-directory /Users/bieelx/Dev/browser/build/SDK26Validation/ModuleCache.noindex
+
+CreateBuildDirectory /Users/bieelx/Dev/browser/build/SDK26Validation/CompilationCache.noindex
+    cd /Users/bieelx/Dev/browser/Browser.xcodeproj
+    builtin-create-build-directory /Users/bieelx/Dev/browser/build/SDK26Validation/CompilationCache.noindex
+
+ClangStatCache /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk /Users/bieelx/Dev/browser/build/SDK26Validation/SDKStatCaches.noindex/macosx26.5-25F70-742078817fd907cefe959747f00b8bba.sdkstatcache
+    cd /Users/bieelx/Dev/browser/Browser.xcodeproj
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk -o /Users/bieelx/Dev/browser/build/SDK26Validation/SDKStatCaches.noindex/macosx26.5-25F70-742078817fd907cefe959747f00b8bba.sdkstatcache
+
+CreateBuildDirectory /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex
+    cd /Users/bieelx/Dev/browser/Browser.xcodeproj
+    builtin-create-build-directory /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex
+
+CreateBuildDirectory /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products
+    cd /Users/bieelx/Dev/browser/Browser.xcodeproj
+    builtin-create-build-directory /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products
+
+CreateBuildDirectory /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+    cd /Users/bieelx/Dev/browser/Browser.xcodeproj
+    builtin-create-build-directory /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+
+CreateBuildDirectory /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug
+    cd /Users/bieelx/Dev/browser/Browser.xcodeproj
+    builtin-create-build-directory /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug
+
+CreateBuildDirectory /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/PrecompiledHeaders
+    cd /Users/bieelx/Dev/browser/Browser.xcodeproj
+    builtin-create-build-directory /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/PrecompiledHeaders
+
+CreateBuildDirectory /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/ExplicitPrecompiledModules
+    cd /Users/bieelx/Dev/browser/Browser.xcodeproj
+    builtin-create-build-directory /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/ExplicitPrecompiledModules
+
+CreateBuildDirectory /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/EagerLinkingTBDs/Debug
+    cd /Users/bieelx/Dev/browser/Browser.xcodeproj
+    builtin-create-build-directory /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/EagerLinkingTBDs/Debug
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/Browser-1367ed3b84a7be02c2351da856455ab5-VFS/all-product-headers.yaml
+    cd /Users/bieelx/Dev/browser/Browser.xcodeproj
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/Browser-1367ed3b84a7be02c2351da856455ab5-VFS/all-product-headers.yaml
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe.hmap (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe.hmap
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe.DependencyStaticMetadataFileList (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe.DependencyStaticMetadataFileList
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-own-target-headers.hmap (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-own-target-headers.hmap
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe.DependencyMetadataFileList (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe.DependencyMetadataFileList
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-project-headers.hmap (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-project-headers.hmap
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-generated-files.hmap (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-generated-files.hmap
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-all-target-headers.hmap (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-all-target-headers.hmap
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-all-non-framework-target-headers.hmap (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-all-non-framework-target-headers.hmap
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-DebugDylibPath-normal-x86_64.txt (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-DebugDylibPath-normal-x86_64.txt
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-DebugDylibPath-normal-arm64.txt (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-DebugDylibPath-normal-arm64.txt
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-DebugDylibInstallName-normal-x86_64.txt (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-DebugDylibInstallName-normal-x86_64.txt
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-DebugDylibInstallName-normal-arm64.txt (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/PasswordProbe-DebugDylibInstallName-normal-arm64.txt
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/x86_64/PasswordProbe.SwiftConstValuesFileList (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/x86_64/PasswordProbe.SwiftConstValuesFileList
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/x86_64/PasswordProbe_const_extract_protocols.json (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/x86_64/PasswordProbe_const_extract_protocols.json
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/x86_64/PasswordProbe.SwiftFileList (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/x86_64/PasswordProbe.SwiftFileList
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/x86_64/PasswordProbe.LinkFileList (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/x86_64/PasswordProbe.LinkFileList
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/x86_64/PasswordProbe-OutputFileMap.json (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/x86_64/PasswordProbe-OutputFileMap.json
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/arm64/PasswordProbe_const_extract_protocols.json (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/arm64/PasswordProbe_const_extract_protocols.json
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/arm64/PasswordProbe.SwiftFileList (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/arm64/PasswordProbe.SwiftFileList
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/arm64/PasswordProbe.LinkFileList (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/arm64/PasswordProbe.LinkFileList
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/arm64/PasswordProbe.SwiftConstValuesFileList (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/arm64/PasswordProbe.SwiftConstValuesFileList
+
+WriteAuxiliaryFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/arm64/PasswordProbe-OutputFileMap.json (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    write-file /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/arm64/PasswordProbe-OutputFileMap.json
+
+MkDir /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug/PasswordProbe.app/Contents/Resources (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    /bin/mkdir -p /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug/PasswordProbe.app/Contents/Resources
+
+MkDir /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug/PasswordProbe.app/Contents/MacOS (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    /bin/mkdir -p /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug/PasswordProbe.app/Contents/MacOS
+
+MkDir /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug/PasswordProbe.app/Contents (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    /bin/mkdir -p /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug/PasswordProbe.app/Contents
+
+MkDir /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug/PasswordProbe.app (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    /bin/mkdir -p /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug/PasswordProbe.app
+
+ProcessInfoPlistFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug/PasswordProbe.app/Contents/Info.plist /Users/bieelx/Dev/browser/PasswordProbe/Info.plist (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    builtin-infoPlistUtility /Users/bieelx/Dev/browser/PasswordProbe/Info.plist -producttype com.apple.product-type.application -genpkginfo /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug/PasswordProbe.app/Contents/PkgInfo -expandbuildsettings -platform macosx -o /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug/PasswordProbe.app/Contents/Info.plist
+error: failed to deserialize Info.plist task context: Deserialization failed: SDK lookup failed for canonical name: macosx26.5 (in target 'PasswordProbe' from project 'Browser')
+
+CpResource /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug/PasswordProbe.app/Contents/Resources/Fixtures /Users/bieelx/Dev/browser/PasswordProbe/Fixtures (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -strip-unsigned-binaries -strip-deterministic -strip-tool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/strip -resolve-src-symlinks /Users/bieelx/Dev/browser/PasswordProbe/Fixtures /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug/PasswordProbe.app/Contents/Resources
+
+Ld /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/x86_64/Binary/__preview.dylib normal x86_64 (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target x86_64-apple-macos26.0 -dynamiclib -isysroot /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk -Os -Xlinker -no_warn_duplicate_libraries -L/Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug -F/Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug -install_name @rpath/PasswordProbe.debug.dylib -Xlinker -dependency_info -Xlinker /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/x86_64/PasswordProbe_dependency_info.dat -o /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/x86_64/Binary/__preview.dylib
+Command Ld failed with a nonzero exit code
+
+Ld /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/arm64/Binary/__preview.dylib normal arm64 (in target 'PasswordProbe' from project 'Browser')
+    cd /Users/bieelx/Dev/browser
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target arm64-apple-macos26.0 -dynamiclib -isysroot /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk -Os -Xlinker -no_warn_duplicate_libraries -L/Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug -F/Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug -install_name @rpath/PasswordProbe.debug.dylib -Xlinker -dependency_info -Xlinker /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/arm64/PasswordProbe_dependency_info.dat -o /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/arm64/Binary/__preview.dylib
+Command Ld failed with a nonzero exit code
+
+PruneExplicitPrecompiledModules /Users/bieelx/Dev/browser/build/SDK26Validation/SDKExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/ExplicitPrecompiledModules
+
+/Users/bieelx/Dev/browser/Browser.xcodeproj: warning: Skipping provisioning because the SDK 'macosx26.5' could not be found. (in target 'PasswordProbe' from project 'Browser')
+warning: Traditional headermap style is no longer supported; please migrate to using separate headermaps and set 'ALWAYS_SEARCH_USER_PATHS' to NO. (in target 'PasswordProbe' from project 'Browser')
+** BUILD FAILED **
+
+
+The following build commands failed:
+	ProcessInfoPlistFile /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Products/Debug/PasswordProbe.app/Contents/Info.plist /Users/bieelx/Dev/browser/PasswordProbe/Info.plist (in target 'PasswordProbe' from project 'Browser')
+	Ld /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/x86_64/Binary/__preview.dylib normal x86_64 (in target 'PasswordProbe' from project 'Browser')
+	Ld /Users/bieelx/Dev/browser/build/SDK26Validation/Build/Intermediates.noindex/Browser.build/Debug/PasswordProbe.build/Objects-normal/arm64/Binary/__preview.dylib normal arm64 (in target 'PasswordProbe' from project 'Browser')
+	Building project Browser with scheme PasswordProbe and configuration Debug
+(4 failures)

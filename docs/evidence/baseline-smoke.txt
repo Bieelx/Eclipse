@@ -1,0 +1,7 @@
+PROBE OS: Version 27.0.1 (Build 26A434)
+PROBE Browser passkey authorization: 0
+PROBE Signing baseline: no browser credential entitlement or associated domains
+PROBE Page loaded
+PROBE WebAuthn: {"secureContext":true,"publicKeyCredential":true,"platformAuthenticator":false,"conditionalMediation":false}
+PROBE SMOKE pageLoaded=true availabilityChecked=true extensionLoaded=false nativeConnectionObserved=false
+Process exit: 0
