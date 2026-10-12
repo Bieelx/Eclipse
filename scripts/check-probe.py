@@ -6,6 +6,7 @@ import http.server
 from pathlib import Path
 import subprocess
 import threading
+import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser()
@@ -22,7 +23,10 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 handler = functools.partial(QuietHandler, directory=str(ROOT / 'PasswordProbe/Fixtures'))
 with http.server.ThreadingHTTPServer(('127.0.0.1', 8765), handler) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    command = [str(args.app.resolve() / 'Contents/MacOS/PasswordProbe'), '--smoke']
+    log_directory = tempfile.TemporaryDirectory(prefix='password-probe-')
+    output_path = Path(log_directory.name) / 'stdout.txt'
+    error_path = Path(log_directory.name) / 'stderr.txt'
+    command = ['/usr/bin/open', '-n', '-W', '--stdout', str(output_path), '--stderr', str(error_path), str(args.app.resolve()), '--args', '--smoke']
     if args.webauthn_request:
         command += ['--webauthn-request']
     if args.credential_requests:
@@ -39,8 +43,10 @@ with http.server.ThreadingHTTPServer(('127.0.0.1', 8765), handler) as server:
     finally:
         server.shutdown()
     # Framework stderr can include machine details; the evidence only retains our metadata log.
-    lines = [line for line in result.stdout.splitlines() if line.startswith('PROBE ')]
-    report = '\n'.join(lines) + f'\nProcess exit: {result.returncode}\n'
+    stdout = output_path.read_text() if output_path.exists() else result.stdout
+    lines = [line for line in stdout.splitlines() if line.startswith('PROBE ')]
+    log_directory.cleanup()
+    report = '\n'.join(lines) + f'\nLauncher exit: {result.returncode}\n'
     print(report)
     filename = 'extension-smoke.txt' if args.extension else ('credential-requests.txt' if args.credential_requests else ('webauthn-request.txt' if args.webauthn_request else 'baseline-smoke.txt'))
     (ROOT / 'docs/evidence' / filename).write_text(report)

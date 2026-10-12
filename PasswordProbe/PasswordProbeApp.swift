@@ -8,7 +8,7 @@ struct PasswordProbeApp: App {
     @StateObject private var probe = PasswordProbe()
 
     var body: some Scene {
-        WindowGroup("Password Probe") {
+        WindowGroup("Password Probe", id: "password-probe") {
             HSplitView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Password Probe").font(.title2.bold())
@@ -42,6 +42,8 @@ struct PasswordProbeApp: App {
             .frame(minWidth: 800, minHeight: 560)
             .task { await probe.start() }
         }
+        .defaultLaunchBehavior(.presented)
+        .restorationBehavior(.disabled)
     }
 }
 
