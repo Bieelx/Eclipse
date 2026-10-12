@@ -35,7 +35,7 @@ extension BrowserStore {
     private func showZenSummary(_ s: ZenImport.Summary, zenRunning: Bool) {
         let alert = NSAlert()
         alert.messageText = s.spaces == 0 ? "Nothing to import from Zen" : "Imported from Zen"
-        var lines = ["\(s.spaces) Spaces, \(s.essentials) Essentials, \(s.pinned) pinned tabs, \(s.tabs) open tabs.",
+        var lines = ["\(s.spaces) Spaces, \(s.essentials) Essentials, \(s.pinned) pinned tabs, \(s.folders) folders, \(s.tabs) open tabs.",
                      "\(s.skipped) skipped (empty, preview or internal pages)."]
         if s.essentials > 0 { lines.append("Global Essentials are copied into every new Space.") }
         if zenRunning { lines.append("Zen is running, so this is its latest autosave.") }

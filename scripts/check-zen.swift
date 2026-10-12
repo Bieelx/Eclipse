@@ -42,7 +42,7 @@ func urls(_ tabs: [TabState]) -> [String] { tabs.map { $0.url?.absoluteString ??
             print(r.summary)
             for (i, s) in r.spaces.enumerated() {
                 print("space \(i + 1): essentials \(s.essentials.count), pinned \(s.pinned.count), tabs \(s.tabs.count), "
-                      + "selected \(s.selectedTabID != nil)")
+                      + "folders \(s.folders.map(\.tabs.count)), selected \(s.selectedTabID != nil)")
             }
             return
         }
@@ -71,7 +71,7 @@ func urls(_ tabs: [TabState]) -> [String] { tabs.map { $0.url?.absoluteString ??
         let r = try ZenImport.load(profile: profile)
 
         // Mapping.
-        expect(r.summary, ZenImport.Summary(spaces: 3, essentials: 3, pinned: 2, tabs: 3, skipped: 4), "summary")
+        expect(r.summary, ZenImport.Summary(spaces: 3, essentials: 3, pinned: 4, tabs: 3, skipped: 4, folders: 2), "summary")
         let (work, unnamed, legacy) = (r.spaces[0], r.spaces[1], r.spaces[2])
         expect(r.spaces.map(\.name), ["Work", "Zen 2", "Legacy"], "names")
         expect(Set(r.spaces.map(\.id)).count, 3, "fresh ids")
@@ -81,8 +81,16 @@ func urls(_ tabs: [TabState]) -> [String] { tabs.map { $0.url?.absoluteString ??
         expect(urls(work.essentials), ["https://global-one.example/", "https://work-essential.example/",
                                        "https://global-two.example/"], "work essentials")
         expect(work.essentials.map(\.title), ["Global One", "Work Essential", "Global Two"], "essential titles")
-        expect(urls(work.pinned), ["https://pin-home.example/", "http://renamed.example/"], "work pins")
-        expect(work.pinned.map(\.title), ["Pin Home", "Renamed"], "pin titles")
+        expect(urls(work.pinned), ["https://grouped.example/", "http://renamed.example/"], "work pins")
+        expect(work.pinned.map(\.title), ["Grouped", "Renamed"], "pin titles")
+        // Nested folders merge into their top-level one; a folder with a missing parent is top-level.
+        expect(work.folders.map(\.name), ["Folder"], "work folders")
+        expect(work.folders[0].isOpen, false, "collapsed folder")
+        expect(urls(work.folders[0].tabs), ["https://pin-home.example/", "https://deep.example/"], "folder tabs")
+        expect(unnamed.folders.map(\.name), ["Folder"], "unnamed folder")
+        expect(unnamed.folders[0].isOpen, true, "open folder")
+        expect(unnamed.folders[0].tabs.count, 0, "empty folder")
+        expect(legacy.folders.count, 0, "legacy folders")
         expect(urls(work.tabs), ["https://current.example/", "https://orphan.example/"], "work tabs")
         expect(work.selectedTabID, work.tabs[0].id, "active tab")
         expect(urls(unnamed.essentials), ["https://global-one.example/", "https://global-two.example/"], "copied essentials")
@@ -90,20 +98,21 @@ func urls(_ tabs: [TabState]) -> [String] { tabs.map { $0.url?.absoluteString ??
         expect(urls(unnamed.tabs), ["https://home-tab.example/"], "second space tabs")
         expect(urls(legacy.essentials), urls(unnamed.essentials), "copied essentials")
         expect(legacy.tabs.count, 0, "legacy tabs")
-        let ids = r.spaces.flatMap { $0.essentials + $0.pinned + $0.tabs }.map(\.id)
+        let ids = r.spaces.flatMap { $0.essentials + $0.folders.flatMap(\.tabs) + $0.pinned + $0.tabs }.map(\.id)
         expect(Set(ids).count, ids.count, "unique tab ids")
 
         // Sessionstore fallback shape: Zen data nested in windows[0].
         let wrapped = try JSONSerialization.data(withJSONObject: ["windows": [JSONSerialization.jsonObject(with: json)]])
         expect(try ZenImport.spaces(fromJSON: wrapped).summary, r.summary, "windows[0] fallback")
 
-        // Sessions saved before Essentials existed still decode, with none.
+        // Sessions saved before Essentials or folders existed still decode, with none.
         let old = Data("""
             {"spaces": [{"id": "00000000-0000-0000-0000-000000000001", "name": "P", "hue": 0.6, "pinned": [], "tabs": []}],
              "activeSpaceID": "00000000-0000-0000-0000-000000000001", "sidebarVisible": true}
             """.utf8)
         let decoded = try JSONDecoder().decode(SessionSnapshot.self, from: old)
         expect(decoded.spaces[0].essentials.count, 0, "old session essentials")
+        expect(decoded.spaces[0].folders.count, 0, "old session folders")
         let session = SessionSnapshot(spaces: r.spaces, activeSpaceID: work.id, sidebarVisible: true)
         expect(try JSONDecoder().decode(SessionSnapshot.self, from: JSONEncoder().encode(session)), session, "round trip")
         print("zen import checks passed")

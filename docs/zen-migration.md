@@ -51,7 +51,7 @@ Relevant files in the profile in use (sizes approximate):
 | History | `places.sqlite` | **Importable** (needs our own history store) | About 2.3k places, 3.4k visits, about 48 days |
 | Open tabs | `zen-sessions.jsonlz4` / `recovery.jsonlz4` | **Partially** | Current URL only; back/forward stacks cannot be restored |
 | Pinned / essential tabs | `zen-sessions.jsonlz4` | **Importable** | 53 pinned, 13 of them Essentials |
-| Spaces | `zen-sessions.jsonlz4` | **Importable** (name, order, colour→hue) | 2 Spaces. Icons, gradients and folders only partly |
+| Spaces | `zen-sessions.jsonlz4` | **Importable** (name, order, colour→hue) | 2 Spaces. Icons and gradients only partly; folders one level deep |
 | Containers | `containers.json` + space `containerTabId` | **Partially** | Map to separate Space data stores. Cannot carry the data stored in them. |
 | Settings / search engine | `prefs.js`, `search.json.mozlz4`, `content-prefs.sqlite` | **Partially** (a few values) | Default engine = app default, no custom engines |
 | Passwords | `logins.json` + `key4.db` | **Not feasible in-app** → Apple Passwords via CSV | See below |
@@ -103,7 +103,7 @@ Relevant files in the profile in use (sizes approximate):
 - Folders: `folders[]` (5, all pinned, 3 nested; `id`, `name`, `parentId`, `workspaceId`, `collapsed`, `userIcon`, `prevSiblingInfo`, `emptyTabIds`). Each folder has a matching `groups[]` record with the same id. 36 tabs carry a `groupId`.
 - How: put each pin's `_zenPinnedInitialState.entry.url` (falling back to the current entry) into `Space.pinnedTabs`, and each Essential into `Space.essentials`, keeping the order of `tabs[]`. Use `zenStaticLabel` as the title when it is present.
 - Essentials are per Space in our model (the icon grid); global ones are copied into every imported Space.
-- Limitation: our model has no **folders** yet. They are flattened (order kept, hierarchy dropped).
+- Folders: each top-level Zen folder becomes a `Space.folders` entry (name, `collapsed` → closed) in its `workspaceId` Space; pins whose `groupId` is a folder go into it in `tabs[]` order. Nested folders merge into their top-level folder (hierarchy below one level is dropped). On the real data: 2 folders with 6 and 25 tabs (36 grouped tabs minus 5 `zenIsEmpty`).
 
 ### Spaces (Workspaces) and containers — Importable / Partially
 
@@ -175,10 +175,10 @@ Scope for the MVP importer: **Spaces + pinned/Essential tabs + open tabs**. Then
 
 1. **Locate:** read `installs.ini` and resolve `Default=` relative to `~/Library/Application Support/zen/`. If several candidates exist, let the user pick. Warn if `.parentlock` exists and Zen is running, and suggest quitting Zen.
 2. **Snapshot:** copy `zen-sessions.jsonlz4` into a temp dir (fallbacks: `zen-sessions-backup/clean.jsonlz4`, then `sessionstore-backups/recovery.jsonlz4` → `windows[0]`). Never open the original for writing.
-3. **Decode:** check the `mozLz40\0` magic, read the uint32 LE size, and decompress with `COMPRESSION_LZ4_RAW` (Apple `Compression`). Then `JSONSerialization`, or a lenient `Decodable` struct that keeps only: spaces `{uuid, name, theme.gradientColors[0], containerTabId}`, tabs `{zenWorkspace, pinned, zenEssential, zenStaticLabel, _zenPinnedInitialState.entry.url, entries[index-1].{url,title}, zenIsEmpty, lastAccessed}`, and folders/groups (used only for ordering).
+3. **Decode:** check the `mozLz40\0` magic, read the uint32 LE size, and decompress with `COMPRESSION_LZ4_RAW` (Apple `Compression`). Then `JSONSerialization`, or a lenient `Decodable` struct that keeps only: spaces `{uuid, name, theme.gradientColors[0], containerTabId}`, tabs `{zenWorkspace, pinned, zenEssential, zenStaticLabel, _zenPinnedInitialState.entry.url, entries[index-1].{url,title}, zenIsEmpty, lastAccessed}`, and folders `{id, name, parentId, workspaceId, collapsed}`.
 4. **Map:**
    - Zen space → `Space(name:, hue: hue(fromHex:), pinnedTabs:, tabs:)` with a **fresh** `UUID`, which also gives it a fresh, empty `WKWebsiteDataStore`.
-   - Tabs with `pinned && !zenEssential` → `pinnedTabs`, in `tabs[]` order.
+   - Tabs with `pinned && !zenEssential` → `pinnedTabs`, or the folder named by `groupId`, in `tabs[]` order.
    - Essentials → `essentials`. Copy the global (`zenWorkspace == null`) ones into each Space.
    - Unpinned → `tabs`.
    - `BrowserTab(url:, title:)` only. Keep the `webView` nil so restoration stays lazy.

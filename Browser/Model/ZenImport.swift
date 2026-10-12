@@ -6,7 +6,7 @@ import Foundation
 /// Reads only Space layout, URLs and titles; never cookies, passwords, history or form data.
 nonisolated enum ZenImport {
     nonisolated struct Summary: Equatable, Sendable {
-        var spaces = 0, essentials = 0, pinned = 0, tabs = 0, skipped = 0
+        var spaces = 0, essentials = 0, pinned = 0, tabs = 0, skipped = 0, folders = 0
     }
 
     nonisolated struct Result: Sendable {
@@ -79,7 +79,7 @@ nonisolated enum ZenImport {
 
     /// Zen spaces -> fresh SpaceStates (new UUIDs: Space.id keys its WKWebsiteDataStore).
     /// Per Space, in tabs[] order: Essentials (global ones copied into every Space), pins and regular tabs.
-    /// Folders are flattened by that same order.
+    /// Pins with a folder `groupId` go into that folder; nested folders merge into their top-level one.
     static func spaces(fromJSON json: Data) throws -> Result {
         guard var root = try JSONSerialization.jsonObject(with: json) as? Object else { throw Failure.corrupt }
         if root["tabs"] == nil, let window = (root["windows"] as? [Object])?.first { root = window }
@@ -95,6 +95,30 @@ nonisolated enum ZenImport {
             return SpaceState(id: UUID(), name: name, hue: hue, pinned: [], tabs: [], selectedTabID: nil)
         }
         var summary = Summary(spaces: states.count)
+
+        // Folders: id -> parentId. Only top-level ones become folders, in folders[] order.
+        let zenFolders = root["folders"] as? [Object] ?? []
+        var parents: [String: String?] = [:]
+        for f in zenFolders { if let id = f["id"] as? String { parents[id] = f["parentId"] as? String } }
+        func topFolder(_ id: String) -> String {
+            var id = id, seen: Set<String> = []
+            while let parent = parents[id] ?? nil, parents[parent] != nil, seen.insert(id).inserted { id = parent }
+            return id
+        }
+        var folderSlots: [String: Int] = [:] // "<space index> <top folder id>" -> index in that Space's folders
+        func folderSlot(_ id: String, in i: Int, from folder: Object? = nil) -> Int {
+            let key = "\(i) \(id)"
+            if let slot = folderSlots[key] { return slot }
+            let name = (folder?["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Folder"
+            states[i].folders.append(FolderState(id: UUID(), name: name, isOpen: !flag(folder?["collapsed"]), tabs: []))
+            summary.folders += 1
+            folderSlots[key] = states[i].folders.count - 1
+            return states[i].folders.count - 1
+        }
+        for f in zenFolders {
+            guard let id = f["id"] as? String, topFolder(id) == id, !states.isEmpty else { continue }
+            _ = folderSlot(id, in: uuids.firstIndex { $0 != nil && $0 == f["workspaceId"] as? String } ?? 0, from: f)
+        }
 
         for tab in tabs {
             let pinned = flag(tab["pinned"]), essential = flag(tab["zenEssential"])
@@ -115,6 +139,11 @@ nonisolated enum ZenImport {
             guard states.indices.contains(i) else { summary.skipped += 1; continue }
             if essential {
                 states[i].essentials.append(state); summary.essentials += 1
+            } else if pinned, let group = tab["groupId"] as? String, parents[group] != nil {
+                // A pin whose folder lives in another Space gets a same-named folder in its own.
+                let slot = folderSlot(topFolder(group), in: i,
+                                      from: zenFolders.first { $0["id"] as? String == topFolder(group) })
+                states[i].folders[slot].tabs.append(state); summary.pinned += 1
             } else if pinned {
                 states[i].pinned.append(state); summary.pinned += 1
             } else {
