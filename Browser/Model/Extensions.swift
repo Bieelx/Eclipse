@@ -259,6 +259,7 @@ final class ExtensionManager: NSObject, WKWebExtensionControllerDelegate {
         let manifest = parsed.manifest
         let id = knownID ?? Self.identifier(manifest: manifest, name: parsed.displayName)
         let source = source == .file && Self.geckoID(manifest) != nil ? .firefoxAddons : source
+        if confirm, Self.needsBlockingWebRequest(manifest), !(await confirmUnsupported(parsed)) { throw CancellationError() }
         if confirm, !(await confirmInstall(parsed)) { throw CancellationError() }
 
         let existing = extensions.first { $0.id == id }
@@ -277,6 +278,26 @@ final class ExtensionManager: NSObject, WKWebExtensionControllerDelegate {
         saveList()
         await load(item)
         writeDebugReport()
+    }
+
+    /// Classic (MV2) blockers filter requests through blocking `webRequest`, which WebKit doesn't
+    /// implement (Safari doesn't either), so they load but cannot block.
+    nonisolated static func needsBlockingWebRequest(_ manifest: [String: Any]) -> Bool {
+        (manifest["permissions"] as? [String] ?? []).contains("webRequestBlocking")
+    }
+
+    private func confirmUnsupported(_ parsed: WKWebExtension) async -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "“\(parsed.displayName ?? "This extension")” won’t fully work here"
+        alert.informativeText = """
+            It blocks content through the old blocking webRequest API, which WebKit (and Safari) don’t \
+            support. It will load but mostly fail. For uBlock Origin, install “uBlock Origin Lite” from \
+            the Chrome Web Store instead: it uses the API WebKit supports.
+            """
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Install Anyway")
+        return await present(alert) == .alertSecondButtonReturn
     }
 
     /// Chrome's ID when the manifest carries its public key, else Firefox's add-on ID, else the name.

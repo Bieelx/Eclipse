@@ -84,7 +84,15 @@ struct ExtensionsView: View {
                 ContentUnavailableView("No Extensions", systemImage: "puzzlepiece.extension",
                                        description: Text("Install Chrome or Firefox extensions from a file or a store link."))
             } else {
-                List(manager.extensions) { ExtensionRow(item: $0) }
+                // A plain stack, not List: rows grow with their content (List mis-draws tall rows).
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(manager.extensions) { item in
+                            ExtensionRow(item: item).padding(.horizontal, 16).padding(.vertical, 8)
+                            Divider().padding(.leading, 16)
+                        }
+                    }
+                }
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -145,12 +153,21 @@ private struct ExtensionRow: View {
                 }
                 .font(.caption)
             }
+            if ExtensionManager.needsBlockingWebRequest(item.webExtension?.manifest ?? [:]) {
+                Label("Needs blocking webRequest, which WebKit doesn’t support: it can’t block content here.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(.orange)
+            }
             if !item.errors.isEmpty {
                 // WebKit's own messages: which manifest keys or APIs it couldn't support.
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(item.errors, id: \.self) { Text($0) }
+                DisclosureGroup("\(item.errors.count) issue\(item.errors.count == 1 ? "" : "s") reported by WebKit") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(item.errors, id: \.self) { Text($0).lineLimit(4) }
+                    }
+                    .foregroundStyle(.orange).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+                .font(.caption)
             }
         }
         .padding(.vertical, 4)
