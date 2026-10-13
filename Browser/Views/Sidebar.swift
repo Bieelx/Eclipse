@@ -18,6 +18,59 @@ struct Sidebar: View {
         .padding(.top, floating ? Theme.floatingMargin : 0)
         .padding(.bottom, margin + 2)
         .clipped()
+        // Any empty part of the sidebar moves the window, like a title bar: SwiftUI gaps via the
+        // drag gesture, the tab list's blank space via WindowDragMonitor.
+        .background {
+            Color.clear
+                .contentShape(Rectangle())
+                .gesture(WindowDragGesture())
+                .allowsWindowActivationEvents(true)
+        }
+        .background(WindowDragMonitor())
+    }
+}
+
+/// The tab list is an AppKit table that swallows mouse-downs on its empty area. A press there (not on
+/// a row) starts a native window drag instead, so the whole sidebar handles like a title bar.
+struct WindowDragMonitor: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = PassthroughView()
+        context.coordinator.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.stop() }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator {
+        weak var view: NSView?
+        private var monitor: Any?
+
+        init() {
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+                self?.handle(event) ?? event
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        private func handle(_ event: NSEvent) -> NSEvent? {
+            guard event.clickCount == 1, let view, let window = view.window, event.window === window,
+                  view.bounds.contains(view.convert(event.locationInWindow, from: nil)),
+                  let hit = window.contentView?.superview?.hitTest(event.locationInWindow) else { return event }
+            // Only blank table space: a row (or anything inside one) keeps its click and drag.
+            guard let table = (hit as? NSTableView) ?? (hit as? NSClipView)?.documentView as? NSTableView
+                    ?? (hit as? NSScrollView)?.documentView as? NSTableView else { return event }
+            guard table.row(at: table.convert(event.locationInWindow, from: nil)) == -1 else { return event }
+            window.performDrag(with: event)
+            return nil
+        }
     }
 }
 
@@ -26,83 +79,85 @@ struct Sidebar: View {
 struct SpacePager: View {
     @Environment(BrowserStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var offset: CGFloat = 0
-    @State private var swiping = false
-    @State private var settling = false
-    @State private var swipeCommitted = false
+    /// Live finger travel while swiping; 0 at rest.
+    @State private var drag: CGFloat = 0
+    /// True from the first swipe event (or a programmatic switch) until the pages settle.
+    @State private var moving = false
     @State private var width: CGFloat = 260
     private let gap: CGFloat = 24
 
+    // Every Space's tab list stays alive, laid out side by side by index. A swipe only changes an
+    // offset, so nothing is built or torn down mid-gesture; at rest the inactive pages are hidden
+    // and ignore clicks.
     var body: some View {
+        let active = activeIndex
         ZStack(alignment: .top) {
-            if swiping, let prev = neighbor(-1) {
-                SpaceTabs(space: prev).offset(x: offset - width - gap).transition(.identity)
-            }
-            SpaceTabs(space: store.activeSpace)
-                .id(store.activeSpaceID)
-                .transition(swipeCommitted ? .identity
-                            : reduceMotion ? .opacity : .push(from: store.spaceSwitchEdge))
-                .offset(x: offset)
-            if swiping, let next = neighbor(1) {
-                SpaceTabs(space: next).offset(x: offset + width + gap).transition(.identity)
+            ForEach(Array(store.spaces.enumerated()), id: \.element.id) { index, space in
+                let isActive = index == active
+                SpaceTabs(space: space)
+                    .offset(x: CGFloat(index - active) * (width + gap) + drag)
+                    .opacity(isActive || moving ? 1 : 0)
+                    .allowsHitTesting(isActive && !moving)
+                    .zIndex(isActive ? 1 : 0)
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(SpaceSwipe(begin: begin, change: change, end: end))
+        .onChange(of: store.activeSpaceID) {
+            // Keyboard, dots or menu: let the pages slide with the store's animation, then rest.
+            guard !moving else { return }
+            moving = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { if drag == 0 { moving = false } }
+        }
     }
 
+    private var activeIndex: Int { store.spaces.firstIndex { $0.id == store.activeSpaceID } ?? 0 }
+
     private func neighbor(_ step: Int) -> Space? {
-        guard let i = store.spaces.firstIndex(where: { $0.id == store.activeSpaceID }),
-              store.spaces.indices.contains(i + step) else { return nil }
-        return store.spaces[i + step]
+        store.spaces.indices.contains(activeIndex + step) ? store.spaces[activeIndex + step] : nil
     }
 
     private func begin() -> Bool {
-        guard !settling, store.spaces.count > 1 else { return false }
-        swiping = true
+        guard store.spaces.count > 1 else { return false }
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { moving = true }
         return true
     }
 
     /// `dx` is the total finger travel; past the first or last Space it rubber-bands.
     private func change(_ dx: CGFloat) {
-        let hasTarget = neighbor(dx < 0 ? 1 : -1) != nil
-        offset = hasTarget ? max(-width, min(width, dx)) : dx / (1 + abs(dx) / (width * 0.4)) * 0.5
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            if neighbor(dx < 0 ? 1 : -1) != nil {
+                drag = max(-width, min(width, dx))
+            } else {
+                drag = dx / (1 + abs(dx) / (width * 0.5)) * 0.4
+            }
+        }
     }
 
     private func end(_ velocity: CGFloat) {
-        let step = offset < 0 ? 1 : -1 // fingers moved left: next Space
-        let projected = offset + velocity * 0.12
-        guard let target = neighbor(step), abs(projected) > width * 0.3, projected.sign == offset.sign else {
-            settling = true
-            withAnimation(.spring(duration: 0.32, bounce: 0.12)) { offset = 0 } completion: {
-                swiping = false
-                settling = false
-            }
-            return
-        }
-        settling = true
-        withAnimation(.snappy(duration: 0.26)) { offset = -CGFloat(step) * (width + gap) } completion: {
-            // The neighbour is now exactly where the active Space sits: swap them without motion.
-            var still = Transaction()
-            still.disablesAnimations = true
-            withTransaction(still) {
-                swipeCommitted = true
-                offset = 0
-                swiping = false
-            }
-            store.switchSpace(to: target)
-            DispatchQueue.main.async {
-                swipeCommitted = false
-                settling = false
-            }
+        let step = drag < 0 ? 1 : -1 // fingers moved left: next Space
+        let projected = drag + velocity * 0.15
+        let target = abs(projected) > width * 0.3 && projected.sign == drag.sign ? neighbor(step) : nil
+        let settle: Animation = reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.34, bounce: 0.08)
+        withAnimation(settle) {
+            drag = 0
+            // Switching index and zeroing the drag together keeps every page's on-screen position
+            // continuous, so the spring starts exactly where the fingers left off.
+            if let target { store.activeSpaceID = target.id }
+        } completion: {
+            if drag == 0 { moving = false }
         }
     }
 }
 
-/// Watches trackpad scroll events that start over the pager. Once a gesture proves horizontal it is
-/// consumed (so the tab list doesn't jitter) and reported as finger travel; vertical gestures pass
-/// through untouched, and the trailing momentum of a swipe is swallowed.
+/// Watches trackpad scroll events that start over the pager. Once a gesture proves horizontal its
+/// movement events are withheld from the tab list and reported as finger travel; vertical gestures
+/// pass through untouched, and the trailing momentum of a swipe is swallowed.
 struct SpaceSwipe: NSViewRepresentable {
     let begin: () -> Bool
     let change: (CGFloat) -> Void
@@ -202,7 +257,9 @@ struct SpaceSwipe: NSViewRepresentable {
                 // A pause before lifting the fingers means "no fling".
                 let stale = event.timestamp - lastTimestamp > 0.08
                 callbacks.end(event.phase == .cancelled || stale ? 0 : velocity)
-                return nil
+                // Let the tab list see the end of the gesture it saw begin, so it never stays
+                // stuck mid-scroll; only the sideways .changed events were withheld from it.
+                return event
             default:
                 return event
             }
