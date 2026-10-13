@@ -23,34 +23,104 @@ struct Sidebar: View {
         .background {
             Color.clear
                 .contentShape(Rectangle())
+                .onTapGesture(count: 2) { point in
+                    // Title row behaves like a title bar; elsewhere a double-click makes a folder.
+                    point.y < max(Theme.controlSize, store.windowControls.midY * 2) ? SidebarActions.titleBarDoubleClick()
+                        : store.newFolder()
+                }
                 .gesture(WindowDragGesture())
                 .allowsWindowActivationEvents(true)
+                .contextMenu { SidebarMenu() }
         }
-        .background(WindowDragMonitor())
+        .background(WindowDragMonitor(store: store))
     }
+}
+
+/// Actions offered when right-clicking empty sidebar space.
+struct SidebarMenu: View {
+    @Environment(BrowserStore.self) private var store
+
+    var body: some View {
+        Button("New Tab") { store.newTab() }
+        Button("New Folder") { store.newFolder() }
+        Button("New Space") { store.addSpace() }
+        Divider()
+        Button("Import from Zen…") { store.importFromZen() }
+        Button("Settings…") { SidebarActions.openSettings() }
+        Divider()
+        Button("Hide Sidebar") { withAnimation(.snappy(duration: 0.3)) { store.isSidebarVisible = false } }
+    }
+}
+
+enum SidebarActions {
+    static func openSettings() {
+        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+    }
+
+    /// Honors System Settings › Desktop & Dock › "Double-click a window's title bar to".
+    static func titleBarDoubleClick() {
+        guard let window = NSApp.keyWindow else { return }
+        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+        case "Minimize": window.miniaturize(nil)
+        case "None": break
+        default: window.zoom(nil)
+        }
+    }
+
+    /// The same menu as SidebarMenu, for the AppKit tab list's blank area.
+    static func menu(for store: BrowserStore) -> NSMenu {
+        let menu = NSMenu()
+        func add(_ title: String, _ handler: @escaping () -> Void) {
+            let action = MenuAction(handler)
+            let item = NSMenuItem(title: title, action: #selector(MenuAction.run), keyEquivalent: "")
+            item.target = action
+            item.representedObject = action // NSMenuItem.target is weak
+            menu.addItem(item)
+        }
+        add("New Tab") { store.newTab() }
+        add("New Folder") { store.newFolder() }
+        add("New Space") { store.addSpace() }
+        menu.addItem(.separator())
+        add("Import from Zen…") { store.importFromZen() }
+        add("Settings…") { openSettings() }
+        menu.addItem(.separator())
+        add("Hide Sidebar") { withAnimation(.snappy(duration: 0.3)) { store.isSidebarVisible = false } }
+        return menu
+    }
+}
+
+/// Target object for menu items built from closures; the item keeps it alive.
+final class MenuAction: NSObject {
+    private let handler: () -> Void
+    init(_ handler: @escaping () -> Void) { self.handler = handler }
+    @objc func run() { handler() }
 }
 
 /// The tab list is an AppKit table that swallows mouse-downs on its empty area. A press there (not on
 /// a row) starts a native window drag instead, so the whole sidebar handles like a title bar.
 struct WindowDragMonitor: NSViewRepresentable {
+    let store: BrowserStore
+
     func makeNSView(context: Context) -> NSView {
         let view = PassthroughView()
         context.coordinator.view = view
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {}
+    func updateNSView(_ view: NSView, context: Context) { context.coordinator.store = store }
 
     static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.stop() }
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(store: store) }
 
     final class Coordinator {
         weak var view: NSView?
+        weak var store: BrowserStore?
         private var monitor: Any?
 
-        init() {
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+        init(store: BrowserStore) {
+            self.store = store
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
                 self?.handle(event) ?? event
             }
         }
@@ -61,14 +131,20 @@ struct WindowDragMonitor: NSViewRepresentable {
         }
 
         private func handle(_ event: NSEvent) -> NSEvent? {
-            guard event.clickCount == 1, let view, let window = view.window, event.window === window,
+            guard let view, let window = view.window, event.window === window,
                   view.bounds.contains(view.convert(event.locationInWindow, from: nil)),
                   let hit = window.contentView?.superview?.hitTest(event.locationInWindow) else { return event }
             // Only blank table space: a row (or anything inside one) keeps its click and drag.
             guard let table = (hit as? NSTableView) ?? (hit as? NSClipView)?.documentView as? NSTableView
                     ?? (hit as? NSScrollView)?.documentView as? NSTableView else { return event }
             guard table.row(at: table.convert(event.locationInWindow, from: nil)) == -1 else { return event }
-            window.performDrag(with: event)
+            if event.type == .rightMouseDown, let store {
+                NSMenu.popUpContextMenu(SidebarActions.menu(for: store), with: event, for: table)
+            } else if event.clickCount == 2 {
+                store?.newTab() // blank space under the tabs: double-click opens a tab
+            } else {
+                window.performDrag(with: event)
+            }
             return nil
         }
     }
@@ -510,6 +586,7 @@ struct NewTabRow: View {
 
 /// Collapsible folder of pinned tabs. Click toggles; a tab row dropped on it moves inside.
 struct FolderRow: View {
+    @Environment(\.roundness) private var roundness
     @Environment(BrowserStore.self) private var store
     let folder: TabFolder
     let space: Space
@@ -536,7 +613,7 @@ struct FolderRow: View {
         .frame(height: Theme.rowHeight)
         .background { RowPlate(selected: false, hovering: hovering || targeted) }
         .overlay {
-            RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.rowRadius * roundness, style: .continuous)
                 .strokeBorder(Theme.accent(space.hue), lineWidth: 1.5)
                 .opacity(targeted ? 1 : 0)
         }
@@ -557,6 +634,7 @@ struct FolderRow: View {
 }
 
 struct EssentialTile: View {
+    @Environment(\.roundness) private var roundness
     @Environment(BrowserStore.self) private var store
     let tab: BrowserTab
     let space: Space
@@ -571,12 +649,12 @@ struct EssentialTile: View {
             .frame(height: Theme.tileHeight)
             .background {
                 ZStack {
-                    RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous).fill(.white.opacity(0.07))
-                    RowPlate(selected: selected, hovering: hovering, radius: Theme.tileRadius)
+                    RoundedRectangle(cornerRadius: Theme.tileRadius * roundness, style: .continuous).fill(.white.opacity(0.07))
+                    RowPlate(selected: selected, hovering: hovering, radius: Theme.tileRadius * roundness)
                 }
             }
             .overlay {
-                RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.tileRadius * roundness, style: .continuous)
                     .strokeBorder(Theme.accent(space.hue), lineWidth: 1.5)
                     .opacity(targeted ? 1 : 0)
             }

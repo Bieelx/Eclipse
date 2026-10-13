@@ -5,6 +5,8 @@ struct BrowserWindow: View {
     @Environment(BrowserStore.self) private var store
     @Environment(\.colorScheme) private var scheme
     @AppStorage("sidebarWidth") private var sidebarWidth = 268.0
+    @AppStorage(AppearanceKey.roundness) private var roundness = 1.0
+    @AppStorage(AppearanceKey.transparency) private var transparency = 0.5
     @State private var peeking = false
 
     var body: some View {
@@ -31,7 +33,7 @@ struct BrowserWindow: View {
                                 Rectangle().fill(.regularMaterial)
                                 Theme.windowGradient(hue: store.activeSpace.hue, dark: scheme == .dark).opacity(0.35)
                             }
-                            .clipShape(Theme.panelShape)
+                            .clipShape(Theme.panelShape(roundness))
                             .shadow(color: .black.opacity(0.3), radius: 18, x: 4)
                         }
                         .padding(Theme.windowInset)
@@ -61,18 +63,20 @@ struct BrowserWindow: View {
         .containerBackground(for: .window) {
             // Frosted window with the Space's gradient washed over it; the hue animates on Space switch.
             ZStack {
-                Rectangle().fill(.ultraThinMaterial)
+                Rectangle().fill(transparency >= 0.4 ? .ultraThinMaterial : transparency >= 0.2 ? .thinMaterial : .regularMaterial)
                 Theme.windowGradient(hue: store.activeSpace.hue, dark: scheme == .dark)
-                    .opacity(scheme == .dark ? 0.6 : 0.35)
+                    .opacity(Theme.backdropTintOpacity(transparency, dark: scheme == .dark))
             }
             .animation(.easeInOut(duration: 0.4), value: store.activeSpace.hue)
         }
         .ignoresSafeArea()
+        .environment(\.roundness, roundness)
     }
 }
 
 struct ContentPanel: View {
     @Environment(BrowserStore.self) private var store
+    @Environment(\.roundness) private var roundness
 
     var body: some View {
         let tab = store.selectedTab
@@ -91,14 +95,14 @@ struct ContentPanel: View {
                 StartPage()
             }
         }
-        .clipShape(Theme.panelShape)
+        .clipShape(Theme.panelShape(roundness))
         // Shadow on a static shape, not on the hosted web view, so page scrolling never re-renders it.
         .background {
-            Theme.panelShape.fill(.background)
+            Theme.panelShape(roundness).fill(.background)
                 .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
         }
         .overlay {
-            Theme.panelShape.stroke(.white.opacity(0.08), lineWidth: 0.75)
+            Theme.panelShape(roundness).stroke(.white.opacity(0.08), lineWidth: 0.75)
                 .allowsHitTesting(false)
         }
     }
