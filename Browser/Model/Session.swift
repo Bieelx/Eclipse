@@ -16,6 +16,7 @@ nonisolated struct SpaceState: Codable, Equatable {
     var id: UUID
     var name: String
     var hue: Double
+    var color: String? = nil
     var essentials: [TabState] = []
     var folders: [FolderState] = []
     var pinned: [TabState]
@@ -30,6 +31,7 @@ nonisolated extension SpaceState {
         id = try c.decode(UUID.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
         hue = try c.decode(Double.self, forKey: .hue)
+        color = try c.decodeIfPresent(String.self, forKey: .color)
         essentials = try c.decodeIfPresent([TabState].self, forKey: .essentials) ?? []
         folders = try c.decodeIfPresent([FolderState].self, forKey: .folders) ?? []
         pinned = try c.decode([TabState].self, forKey: .pinned)

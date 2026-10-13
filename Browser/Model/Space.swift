@@ -37,6 +37,7 @@ final class Space: Identifiable {
     let id: UUID
     var name: String
     var hue: Double
+    var color: String?
     var essentials: [BrowserTab]
     /// Shown above the loose pinned rows; their tabs count as pinned.
     var folders: [TabFolder]
@@ -44,16 +45,21 @@ final class Space: Identifiable {
     var tabs: [BrowserTab]
     var selectedTabID: UUID?
 
-    init(id: UUID = UUID(), name: String, hue: Double,
+    init(id: UUID = UUID(), name: String, hue: Double, color: String? = nil,
          essentials: [BrowserTab] = [], folders: [TabFolder] = [], pinnedTabs: [BrowserTab] = [], tabs: [BrowserTab] = [], selectedTabID: UUID? = nil) {
         self.id = id
         self.name = name
         self.hue = hue
+        self.color = color
         self.essentials = essentials
         self.folders = folders
         self.pinnedTabs = pinnedTabs
         self.tabs = tabs
         self.selectedTabID = selectedTabID
+    }
+
+    var themeKey: String {
+        "\(id.uuidString)-\(color ?? "")-\(hue)"
     }
 
     /// One persistent data store per Space keeps cookies and logins isolated between Spaces.

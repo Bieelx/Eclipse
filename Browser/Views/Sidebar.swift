@@ -531,7 +531,7 @@ struct TabRow: View {
         let selected = space.selectedTabID == tab.id
         let pinned = space.section(of: tab) != .tabs
         HStack(spacing: 10) {
-            TabIcon(tab: tab, hue: space.hue, size: 16)
+            TabIcon(tab: tab, space: space, size: 16)
                 .opacity(pinned && !tab.isLoaded && !selected ? 0.55 : 1)
             Text(tab.displayTitle)
                 .lineLimit(1)
@@ -597,7 +597,7 @@ struct FolderRow: View {
         HStack(spacing: 10) {
             Image(systemName: "folder.fill")
                 .font(.system(size: 13))
-                .foregroundStyle(Theme.accent(space.hue))
+                .foregroundStyle(Theme.accent(for: space))
                 .frame(width: 16)
             Text(folder.name)
                 .lineLimit(1)
@@ -614,7 +614,7 @@ struct FolderRow: View {
         .background { RowPlate(selected: false, hovering: hovering || targeted) }
         .overlay {
             RoundedRectangle(cornerRadius: Theme.rowRadius * roundness, style: .continuous)
-                .strokeBorder(Theme.accent(space.hue), lineWidth: 1.5)
+                .strokeBorder(Theme.accent(for: space), lineWidth: 1.5)
                 .opacity(targeted ? 1 : 0)
         }
         .animation(.snappy(duration: 0.2), value: targeted)
@@ -643,7 +643,7 @@ struct EssentialTile: View {
 
     var body: some View {
         let selected = space.selectedTabID == tab.id
-        TabIcon(tab: tab, hue: space.hue, size: 18)
+        TabIcon(tab: tab, space: space, size: 18)
             .opacity(!tab.isLoaded && !selected ? 0.7 : 1)
             .frame(maxWidth: .infinity)
             .frame(height: Theme.tileHeight)
@@ -655,7 +655,7 @@ struct EssentialTile: View {
             }
             .overlay {
                 RoundedRectangle(cornerRadius: Theme.tileRadius * roundness, style: .continuous)
-                    .strokeBorder(Theme.accent(space.hue), lineWidth: 1.5)
+                    .strokeBorder(Theme.accent(for: space), lineWidth: 1.5)
                     .opacity(targeted ? 1 : 0)
             }
             .onHover { hovering = $0 }
@@ -675,7 +675,7 @@ struct EssentialTile: View {
 /// The site's favicon, or its first letter on the Space's accent until one is known.
 struct TabIcon: View {
     let tab: BrowserTab
-    let hue: Double
+    let space: Space
     let size: CGFloat
 
     var body: some View {
@@ -696,7 +696,7 @@ struct TabIcon: View {
                     .font(.system(size: size * 0.62, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
                     .frame(width: size, height: size)
-                    .background(Color(hue: hue, saturation: 0.55, brightness: 0.8), in: .rect(cornerRadius: size * 0.28))
+                    .background(Theme.iconBackground(for: space), in: .rect(cornerRadius: size * 0.28))
             }
         }
         .task(id: tab.url?.host()) {
@@ -755,6 +755,8 @@ struct BottomBar: View {
     @State private var renaming: Space?
     @State private var newName = ""
     @State private var showDownloads = false
+    @State private var showCustomColor = false
+    @State private var customColor: Color = .blue
 
     var body: some View {
         let space = store.activeSpace
@@ -762,6 +764,24 @@ struct BottomBar: View {
             Menu {
                 Text(space.name)
                 Button("Rename Space…") { newName = space.name; renaming = space }
+                Menu("Color") {
+                    ForEach(SpaceColorPreset.allCases) { preset in
+                        Button {
+                            space.color = preset.hex
+                        } label: {
+                            Label {
+                                Text(preset.rawValue)
+                            } icon: {
+                                Image(nsImage: Theme.swatchImage(color: preset.nsColor))
+                            }
+                        }
+                    }
+                    Divider()
+                    Button("Custom…") {
+                        customColor = space.color.map(Color.init(hex:)) ?? Color(hue: space.hue, saturation: 0.7, brightness: 0.8)
+                        showCustomColor = true
+                    }
+                }
                 Button("New Space") { store.addSpace() }
                 Button("New Folder") { store.newFolder() }
                 Divider()
@@ -772,9 +792,9 @@ struct BottomBar: View {
             } label: {
                 Text(space.name.prefix(1).uppercased())
                     .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.badgeForeground(for: space))
                     .frame(width: Theme.controlSize - 6, height: Theme.controlSize - 6)
-                    .background(Theme.accent(space.hue).gradient, in: .circle)
+                    .background(Theme.accent(for: space).gradient, in: .circle)
                     .frame(width: Theme.controlSize, height: Theme.controlSize)
             }
             .menuStyle(.button)
@@ -782,13 +802,25 @@ struct BottomBar: View {
             .menuIndicator(.hidden)
             .glassEffect(.regular.interactive(), in: .circle)
             .help(space.name)
+            .popover(isPresented: $showCustomColor, arrowEdge: .top) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Space Color").font(.system(size: 13, weight: .semibold))
+                    ColorPicker("Custom Color", selection: $customColor, supportsOpacity: false)
+                        .labelsHidden()
+                        .onChange(of: customColor) { _, newColor in
+                            space.color = newColor.toHex()
+                        }
+                }
+                .padding(14)
+                .frame(width: 180)
+            }
 
             Spacer(minLength: 8)
             SpaceDots()
             Spacer(minLength: 8)
 
             GlassCircleButton(symbol: Downloads.shared.hasActive ? "arrow.down.circle.dotted" : "arrow.down",
-                              label: "Downloads", tint: Downloads.shared.hasActive ? Theme.accent(space.hue) : nil) {
+                              label: "Downloads", tint: Downloads.shared.hasActive ? Theme.accent(for: space) : nil) {
                 showDownloads.toggle()
             }
             .popover(isPresented: $showDownloads, arrowEdge: .top) { DownloadsPopover() }

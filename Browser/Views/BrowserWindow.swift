@@ -31,7 +31,7 @@ struct BrowserWindow: View {
                         .background {
                             ZStack {
                                 Rectangle().fill(.regularMaterial)
-                                Theme.windowGradient(hue: store.activeSpace.hue, dark: scheme == .dark).opacity(0.35)
+                                Theme.windowGradient(for: store.activeSpace, dark: scheme == .dark).opacity(0.35)
                             }
                             .clipShape(Theme.panelShape(roundness))
                             .shadow(color: .black.opacity(0.3), radius: 18, x: 4)
@@ -64,10 +64,10 @@ struct BrowserWindow: View {
             // Frosted window with the Space's gradient washed over it; the hue animates on Space switch.
             ZStack {
                 Rectangle().fill(transparency >= 0.4 ? .ultraThinMaterial : transparency >= 0.2 ? .thinMaterial : .regularMaterial)
-                Theme.windowGradient(hue: store.activeSpace.hue, dark: scheme == .dark)
+                Theme.windowGradient(for: store.activeSpace, dark: scheme == .dark)
                     .opacity(Theme.backdropTintOpacity(transparency, dark: scheme == .dark))
             }
-            .animation(.easeInOut(duration: 0.4), value: store.activeSpace.hue)
+            .animation(.easeInOut(duration: 0.4), value: store.activeSpace.themeKey)
         }
         .ignoresSafeArea()
         .environment(\.roundness, roundness)
@@ -88,7 +88,7 @@ struct ContentPanel: View {
             WebViewHost(tab: showsPage ? tab : nil, live: live, configuration: store.activeSpace.configuration,
                         delegate: store.delegate, takeFocus: store.commandMode == nil)
             if showsPage, let tab {
-                LoadingBar(tab: tab, hue: store.activeSpace.hue)
+                LoadingBar(tab: tab, space: store.activeSpace)
             } else if let tab, tab.isPoppedOut {
                 PoppedOutPlaceholder(tab: tab)
             } else {
@@ -172,12 +172,12 @@ struct PoppedOutPlaceholder: View {
 
 struct LoadingBar: View {
     let tab: BrowserTab
-    let hue: Double
+    let space: Space
 
     var body: some View {
         GeometryReader { geo in
             Capsule()
-                .fill(Color(hue: hue, saturation: 0.7, brightness: 0.95))
+                .fill(Theme.accent(for: space))
                 .frame(width: geo.size.width * max(0.08, tab.progress), height: 2.5)
                 .opacity(tab.isLoading ? 1 : 0)
                 .animation(.easeOut(duration: 0.25), value: tab.progress)
@@ -215,7 +215,7 @@ struct StartPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             // Faint echo of the Space colour so the empty page doesn't read as a dead grey slab.
-            RadialGradient(colors: [Theme.accent(store.activeSpace.hue).opacity(scheme == .dark ? 0.10 : 0.12), .clear],
+            RadialGradient(colors: [Theme.accent(for: store.activeSpace).opacity(scheme == .dark ? 0.10 : 0.12), .clear],
                            center: .center, startRadius: 0, endRadius: 520)
         }
         .background(.background) // opaque: kept-alive pages sit underneath

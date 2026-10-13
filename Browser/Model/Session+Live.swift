@@ -12,7 +12,7 @@ extension FolderState {
 
 extension SpaceState {
     init(_ space: Space) {
-        self.init(id: space.id, name: space.name, hue: space.hue,
+        self.init(id: space.id, name: space.name, hue: space.hue, color: space.color,
                   essentials: space.essentials.map(TabState.init), folders: space.folders.map(FolderState.init),
                   pinned: space.pinnedTabs.map(TabState.init), tabs: space.tabs.map(TabState.init),
                   selectedTabID: space.selectedTabID)
@@ -38,7 +38,7 @@ extension TabFolder {
 
 extension Space {
     convenience init(state: SpaceState) {
-        self.init(id: state.id, name: state.name, hue: state.hue,
+        self.init(id: state.id, name: state.name, hue: state.hue, color: state.color,
                   essentials: state.essentials.map(BrowserTab.init(state:)),
                   folders: state.folders.map(TabFolder.init(state:)),
                   pinnedTabs: state.pinned.map(BrowserTab.init(state:)),

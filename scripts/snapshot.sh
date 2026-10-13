@@ -18,4 +18,11 @@ rm -f "$out"
 launcher=$!
 ( sleep $(( ${3:-4} + 20 )); kill $launcher 2>/dev/null ) &
 wait $launcher || true
+if ! test -f "$out"; then
+    BROWSER_SESSION="$session" BROWSER_SNAPSHOT="$out" \
+        BROWSER_SNAPSHOT_DELAY="${3:-4}" BROWSER_HITTEST="${BROWSER_HITTEST:-}" \
+        BROWSER_SWIPE="${BROWSER_SWIPE:-}" BROWSER_SWIPE_END="${BROWSER_SWIPE_END:-}" \
+        BROWSER_EVAL="${BROWSER_EVAL:-}" BROWSER_PIP="${BROWSER_PIP:-}" \
+        build/DerivedData/Build/Products/Debug/Browser.app/Contents/MacOS/Browser || true
+fi
 test -f "$out" && echo "$out"
