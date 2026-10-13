@@ -9,10 +9,21 @@ struct BrowserApp: App {
             BrowserWindow()
                 .environment(store)
                 .frame(minWidth: 640, minHeight: 420)
+                .task { await ExtensionManager.shared.start(store) }
         }
         .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)
-        .commands { BrowserCommands(store: store) }
+        .commands {
+            BrowserCommands(store: store)
+            ExtensionCommands()
+        }
+
+        Window("Extensions", id: ExtensionsView.windowID) {
+            ExtensionsView()
+        }
+        .defaultSize(width: 560, height: 440)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
     }
 }
 

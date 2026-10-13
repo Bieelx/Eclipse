@@ -67,6 +67,7 @@ final class Space: Identifiable {
         configuration.upgradeKnownHostsToHTTPS = true
         // Popups inherit this: WebKit hands createWebViewWith a copy of the opener's configuration.
         configuration.applicationNameForUserAgent = Self.safariUserAgentSuffix
+        configuration.webExtensionController = ExtensionManager.shared.controller
         return configuration
     }()
 
