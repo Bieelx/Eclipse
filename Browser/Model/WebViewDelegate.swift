@@ -147,7 +147,9 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         if let url = navigationAction.request.url,
            Self.isHTTPSOnly,
            url.scheme?.lowercased() == "http",
-           navigationAction.targetFrame?.isMainFrame != false,
+           // Only this view's own main frame: a nil target is a new window, which gets upgraded
+           // when it navigates in the web view WebKit creates for it.
+           navigationAction.targetFrame?.isMainFrame == true,
            let host = url.host(),
            !Self.isPrivateOrLocal(host: host),
            !allowedHTTPHosts.contains(host.lowercased()) {

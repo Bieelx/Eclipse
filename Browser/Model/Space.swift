@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import WebKit
@@ -56,6 +57,14 @@ final class Space: Identifiable {
         self.pinnedTabs = pinnedTabs
         self.tabs = tabs
         self.selectedTabID = selectedTabID
+        self.avatar = SpaceAvatars.load(id)
+    }
+
+    /// Optional photo shown in the Space badge; stored by SpaceAvatars, not in the session.
+    var avatar: NSImage?
+
+    func setAvatar(from url: URL?) {
+        if let url { avatar = SpaceAvatars.save(from: url, for: id) } else { SpaceAvatars.remove(id); avatar = nil }
     }
 
     var themeKey: String {

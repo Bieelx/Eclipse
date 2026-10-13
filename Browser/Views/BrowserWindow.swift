@@ -8,11 +8,15 @@ struct BrowserWindow: View {
     @AppStorage(AppearanceKey.roundness) private var roundness = 1.0
     @AppStorage(AppearanceKey.transparency) private var transparency = 0.5
     @State private var peeking = false
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
+        // Chrome (sidebar, backdrop, floating field) follows the Space: dark Spaces stay dark in light mode.
+        let chrome: ColorScheme = Theme.prefersDarkChrome(store.activeSpace) ? .dark : scheme
         HStack(spacing: 0) {
             if store.isSidebarVisible {
                 Sidebar()
+                    .environment(\.colorScheme, chrome)
                     .frame(width: sidebarWidth)
                     .overlay(alignment: .trailing) { ResizeHandle(width: $sidebarWidth) }
                     .transition(.move(edge: .leading).combined(with: .opacity))
@@ -31,12 +35,14 @@ struct BrowserWindow: View {
                         .background {
                             ZStack {
                                 Rectangle().fill(.regularMaterial)
-                                Theme.windowGradient(for: store.activeSpace, dark: scheme == .dark).opacity(0.35)
+                                Theme.windowGradient(for: store.activeSpace, dark: chrome == .dark)
+                                    .opacity(Theme.backdropTintOpacity(transparency, dark: chrome == .dark, space: store.activeSpace))
                             }
                             .clipShape(Theme.panelShape(roundness))
                             .shadow(color: .black.opacity(0.3), radius: 18, x: 4)
                         }
                         .padding(Theme.windowInset)
+                        .environment(\.colorScheme, chrome)
                         .onHover { if !$0 { peeking = false } }
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 } else {
@@ -51,6 +57,7 @@ struct BrowserWindow: View {
             // Focus mode: the command field floats over the page instead of living in the sidebar.
             if !store.isSidebarVisible && store.commandMode != nil {
                 CommandField(floating: true)
+                    .environment(\.colorScheme, chrome)
                     .frame(width: 560)
                     .padding(.top, 72)
                     .transition(.scale(scale: 0.96).combined(with: .opacity))
@@ -64,13 +71,15 @@ struct BrowserWindow: View {
             // Frosted window with the Space's gradient washed over it; the hue animates on Space switch.
             ZStack {
                 Rectangle().fill(transparency >= 0.4 ? .ultraThinMaterial : transparency >= 0.2 ? .thinMaterial : .regularMaterial)
-                Theme.windowGradient(for: store.activeSpace, dark: scheme == .dark)
-                    .opacity(Theme.backdropTintOpacity(transparency, dark: scheme == .dark))
+                Theme.windowGradient(for: store.activeSpace, dark: chrome == .dark)
+                    .opacity(Theme.backdropTintOpacity(transparency, dark: chrome == .dark, space: store.activeSpace))
             }
+            .environment(\.colorScheme, chrome)
             .animation(.easeInOut(duration: 0.4), value: store.activeSpace.themeKey)
         }
         .ignoresSafeArea()
         .environment(\.roundness, roundness)
+        .onAppear { SidebarActions.openSettingsAction = openSettings }
     }
 }
 

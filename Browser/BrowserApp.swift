@@ -9,6 +9,12 @@ struct BrowserApp: App {
             BrowserWindow()
                 .environment(store)
                 .frame(minWidth: 640, minHeight: 420)
+                .onOpenURL { url in
+                    guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+                          url.host?.isEmpty == false else { return }
+                    store.insert(BrowserTab(url: url), after: store.selectedTab, select: true)
+                    store.commandMode = nil
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)

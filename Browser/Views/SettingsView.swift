@@ -3,31 +3,44 @@ import WebKit
 
 struct SettingsView: View {
     @Environment(BrowserStore.self) private var store
+    /// Reopens on the last tab used.
+    @AppStorage("settings.tab") private var tab = "general"
 
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             GeneralSettingsView()
+                .environment(store)
                 .tabItem {
                     Label("General", systemImage: "gearshape")
                 }
+                .tag("general")
+            SpacesSettingsView()
+                .environment(store)
+                .tabItem {
+                    Label("Spaces", systemImage: "square.stack")
+                }
+                .tag("spaces")
             AppearanceSettingsView()
                 .environment(store)
                 .tabItem {
                     Label("Appearance", systemImage: "paintbrush")
                 }
+                .tag("appearance")
             PrivacySettingsView()
                 .environment(store)
                 .tabItem {
                     Label("Privacy & Security", systemImage: "lock.shield")
                 }
+                .tag("privacy")
         }
-        .frame(width: 520, height: 440)
+        .frame(width: 600, height: 470)
     }
 }
 
 // MARK: - General
 
 struct GeneralSettingsView: View {
+    @Environment(BrowserStore.self) private var store
     @AppStorage(AddressInput.searchEngineKey) private var searchEngine = SearchEngine.google.rawValue
     @AppStorage(BrowserStore.idleTimeoutKey) private var idleTimeout = 30
 
@@ -51,6 +64,15 @@ struct GeneralSettingsView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+
+            Section("Import") {
+                LabeledContent("Zen Browser") {
+                    Button("Import Spaces and Tabs…") { store.importFromZen() }
+                }
+                Text("Adds Zen's Spaces, Essentials, folders, pinned and open tabs as new Spaces. Passwords, cookies, history and extensions are not imported.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
     }
@@ -59,96 +81,158 @@ struct GeneralSettingsView: View {
 // MARK: - Appearance
 
 struct AppearanceSettingsView: View {
-    @Environment(BrowserStore.self) private var store
-    @State private var selectedSpaceID: UUID?
     @AppStorage(AppearanceKey.roundness) private var roundness: Double = 1.0
     @AppStorage(AppearanceKey.transparency) private var transparency: Double = 0.5
 
     var body: some View {
         Form {
-            Section("Space Colors") {
-                if !store.spaces.isEmpty {
-                    Picker("Space", selection: Binding(
-                        get: { selectedSpaceID ?? store.activeSpaceID },
-                        set: { selectedSpaceID = $0 }
-                    )) {
-                        ForEach(store.spaces) { space in
-                            Text(space.name).tag(space.id)
-                        }
-                    }
-
-                    if let space = currentSpace {
-                        TextField("Space Name", text: Binding(
-                            get: { space.name },
-                            set: { space.name = $0; store.save() }
-                        ))
-
-                        HStack(spacing: 8) {
-                            Text("Palette")
-                            Spacer()
-                            ForEach(SpaceColorPreset.allCases) { preset in
-                                Button {
-                                    space.color = preset.hex
-                                    store.save()
-                                } label: {
-                                    Circle()
-                                        .fill(preset.color)
-                                        .frame(width: 18, height: 18)
-                                        .overlay {
-                                            if space.color?.uppercased() == preset.hex.uppercased() {
-                                                Circle()
-                                                    .strokeBorder(.white, lineWidth: 2)
-                                            }
-                                        }
-                                }
-                                .buttonStyle(.plain)
-                                .help(preset.rawValue)
-                            }
-                        }
-
-                        ColorPicker("Custom Color", selection: Binding(
-                            get: {
-                                if let hex = space.color {
-                                    return Color(hex: hex)
-                                }
-                                return Color(hue: space.hue, saturation: 0.75, brightness: 0.75)
-                            },
-                            set: { newColor in
-                                space.color = newColor.toHex()
-                                store.save()
-                            }
-                        ), supportsOpacity: false)
+            Section("Window") {
+                LabeledContent("Corner Roundness") {
+                    Slider(value: $roundness, in: 0.5...1.6) {
+                        EmptyView()
+                    } minimumValueLabel: {
+                        Image(systemName: "square")
+                    } maximumValueLabel: {
+                        Image(systemName: "circle")
                     }
                 }
+                LabeledContent("Transparency") {
+                    Slider(value: $transparency, in: 0...1) {
+                        EmptyView()
+                    } minimumValueLabel: {
+                        Image(systemName: "circle.fill")
+                    } maximumValueLabel: {
+                        Image(systemName: "circle.dotted")
+                    }
+                }
+                Button("Restore Defaults") {
+                    roundness = 1
+                    transparency = 0.5
+                }
+                .disabled(roundness == 1 && transparency == 0.5)
             }
+            Section {
+                Text("Each Space's colour and photo are set in the Spaces tab.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
 
-            Section("Window Appearance") {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Corner Roundness")
-                        Spacer()
-                        Text("\(String(format: "%.1f", roundness))x")
-                            .foregroundStyle(.secondary)
+// MARK: - Spaces
+
+/// Arc-style Space management: list on the left, the selected Space's details on the right.
+struct SpacesSettingsView: View {
+    @Environment(BrowserStore.self) private var store
+    @State private var selection: UUID?
+    @State private var confirmDelete = false
+
+    var body: some View {
+        let selected = store.spaces.first { $0.id == (selection ?? store.activeSpaceID) }
+        HStack(spacing: 0) {
+            List(selection: $selection) {
+                    ForEach(store.spaces) { space in
+                        HStack(spacing: 8) {
+                            SpaceBadge(space: space, size: 22)
+                            Text(space.name).lineLimit(1)
+                        }
+                        .tag(space.id)
                     }
-                    Slider(value: $roundness, in: 0.5...1.6, step: 0.05)
+                    .onMove { store.spaces.move(fromOffsets: $0, toOffset: $1) }
+            }
+            .listStyle(.sidebar)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                HStack(spacing: 0) {
+                    Button { store.addSpace(); selection = store.activeSpaceID } label: {
+                        Image(systemName: "plus").frame(width: 24, height: 22)
+                    }
+                    Button { confirmDelete = true } label: {
+                        Image(systemName: "minus").frame(width: 24, height: 22)
+                    }
+                    .disabled(store.spaces.count < 2)
+                    Spacer()
                 }
+                .buttonStyle(.borderless)
+                .padding(6)
+            }
+            .frame(width: 190)
+            Divider()
+            if let selected {
+                SpaceDetailForm(space: selected).id(selected.id)
+            }
+        }
+        .onAppear { selection = selection ?? store.activeSpaceID }
+        .confirmationDialog("Delete “\(selected?.name ?? "")”?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete Space", role: .destructive) {
+                if let selected { store.delete(selected); selection = store.activeSpaceID }
+            }
+        } message: {
+            Text("Its tabs, pins and website data (cookies, logins) are removed. This can't be undone.")
+        }
+    }
+}
 
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Window Transparency")
-                        Spacer()
-                        Text("\(Int(transparency * 100))%")
-                            .foregroundStyle(.secondary)
+struct SpaceDetailForm: View {
+    @Bindable var space: Space
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Name", text: $space.name)
+            }
+            Section("Color") {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(26), spacing: 8), count: 6), alignment: .leading, spacing: 8) {
+                    swatch(nil)
+                    ForEach(SpaceColorPreset.allCases) { swatch($0) }
+                }
+                .padding(.vertical, 2)
+                ColorPicker("Custom", selection: Binding(
+                    get: { space.color.map(Color.init(hex:)) ?? Color(hue: space.hue, saturation: 0.75, brightness: 0.75) },
+                    set: { space.color = $0.toHex() }
+                ), supportsOpacity: false)
+            }
+            Section("Photo") {
+                HStack(spacing: 12) {
+                    SpaceBadge(space: space, size: 44)
+                    Button("Choose…") { choosePhoto() }
+                    if space.avatar != nil {
+                        Button("Remove", role: .destructive) { space.setAvatar(from: nil) }
                     }
-                    Slider(value: $transparency, in: 0.0...1.0, step: 0.05)
                 }
             }
         }
         .formStyle(.grouped)
     }
 
-    private var currentSpace: Space? {
-        store.spaces.first { $0.id == (selectedSpaceID ?? store.activeSpaceID) }
+    /// nil = automatic (the Space's own hue).
+    private func swatch(_ preset: SpaceColorPreset?) -> some View {
+        let selected = preset.map { space.color?.uppercased() == $0.hex } ?? (space.color == nil)
+        return Button {
+            space.color = preset?.hex
+        } label: {
+            ZStack {
+                if let preset {
+                    Circle().fill(preset.color)
+                } else {
+                    Circle().fill(AngularGradient(colors: [.red, .yellow, .green, .blue, .purple, .red], center: .center))
+                }
+                Circle().strokeBorder(.primary.opacity(selected ? 0.9 : 0.15), lineWidth: selected ? 2 : 0.5)
+            }
+            .frame(width: 22, height: 22)
+            .frame(width: 26, height: 26)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(preset?.rawValue ?? "Automatic")
+    }
+
+    private func choosePhoto() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url { space.setAvatar(from: url) }
     }
 }
 
@@ -156,6 +240,8 @@ struct AppearanceSettingsView: View {
 
 struct PrivacySettingsView: View {
     @Environment(BrowserStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var passkeys = BrowserPasskeys()
     @AppStorage("settings.httpsOnly") private var httpsOnly = true
     @AppStorage("settings.blockTrackers") private var blockTrackers = true
     @AppStorage("settings.askWhereToSaveDownloads") private var askWhereToSave = false
@@ -189,6 +275,19 @@ struct PrivacySettingsView: View {
                 Text("When disabled, files are saved directly into your ~/Downloads folder.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            }
+
+            Section("Passkeys") {
+                LabeledContent("Saved Passkeys", value: passkeys.status)
+                Text(passkeys.explanation)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                if passkeys.canRequestAccess || passkeys.isRequesting {
+                    Button(passkeys.isRequesting ? "Requesting Access…" : "Allow Passkey Access…") {
+                        passkeys.requestAccess()
+                    }
+                    .disabled(passkeys.isRequesting)
+                }
             }
 
             Section("Website Data") {
@@ -242,6 +341,10 @@ struct PrivacySettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear { passkeys.refresh() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { passkeys.refresh() }
+        }
     }
 
     private var targetSpace: Space {

@@ -19,49 +19,34 @@ enum Theme {
                                    isUniform: true)
     }
 
-    /// Window backdrop from the "transparency" preference (0 = solid tint, 1 = mostly desktop).
-    static func backdropTintOpacity(_ transparency: Double, dark: Bool) -> Double {
-        dark ? 0.05 + 0.75 * (1 - transparency) : 0.02 + 0.45 * (1 - transparency)
+    /// Window backdrop tint from the "transparency" preference (0 = solid tint, 1 = mostly desktop).
+    /// Black and graphite need a much stronger wash than colours to actually read as black.
+    static func backdropTintOpacity(_ transparency: Double, dark: Bool, space: Space? = nil) -> Double {
+        if let space, SpaceTheme(space: space).isNeutralDark { return 0.3 + 0.65 * (1 - transparency) }
+        return dark ? 0.05 + 0.75 * (1 - transparency) : 0.02 + 0.45 * (1 - transparency)
     }
+
+    /// Dark Spaces (black, graphite, deep colours) keep the sidebar in dark appearance so text stays
+    /// legible even when macOS is in light mode.
+    static func prefersDarkChrome(_ space: Space) -> Bool { SpaceTheme(space: space).prefersDarkChrome }
+
     static let tileHeight: CGFloat = 46
     static let tileRadius: CGFloat = 16
 
-    /// Two-stop gradient behind the whole window, derived from the Space's hue or custom color.
+    /// Two-stop gradient behind the whole window, from the Space's colour (or hue when none is set).
     static func windowGradient(for space: Space, dark: Bool) -> LinearGradient {
-        SpaceTheme(space: space).windowGradient(for: space, dark: dark)
+        SpaceTheme(space: space).windowGradient(dark: dark)
     }
 
-    static func windowGradient(hue: Double, dark: Bool) -> LinearGradient {
-        let b = dark ? 0.0 : 0.25
-        return LinearGradient(colors: [Color(hue: hue, saturation: 0.75, brightness: 0.55 + b),
-                                       Color(hue: (hue + 0.09).truncatingRemainder(dividingBy: 1),
-                                             saturation: 0.6, brightness: 0.42 + b)],
-                              startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-
-    static func accent(for space: Space) -> Color {
-        SpaceTheme(space: space).accent
-    }
-
-    static func accent(_ hue: Double) -> Color { Color(hue: hue, saturation: 0.55, brightness: 0.9) }
-
-    static func iconBackground(for space: Space) -> Color {
-        SpaceTheme(space: space).iconBackground
-    }
-
-    static func dotsTint(for space: Space) -> Color {
-        SpaceTheme(space: space).dotsTint
-    }
-
-    static func badgeForeground(for space: Space) -> Color {
-        SpaceTheme(space: space).badgeForeground
-    }
+    static func accent(for space: Space) -> Color { SpaceTheme(space: space).accent }
+    static func iconBackground(for space: Space) -> Color { SpaceTheme(space: space).iconBackground }
+    static func dotsTint(for space: Space) -> Color { SpaceTheme(space: space).accent }
+    static func badgeForeground(for space: Space) -> Color { SpaceTheme(space: space).badgeForeground }
 
     static func swatchImage(color: NSColor, size: CGFloat = 12) -> NSImage {
         let img = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
             color.setFill()
-            let insetRect = rect.insetBy(dx: 1, dy: 1)
-            let path = NSBezierPath(ovalIn: insetRect)
+            let path = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
             path.fill()
             if color.brightnessComponent < 0.2 {
                 NSColor(white: 0.5, alpha: 0.8).setStroke()
@@ -92,17 +77,17 @@ enum SpaceColorPreset: String, CaseIterable, Identifiable {
 
     var hex: String {
         switch self {
-        case .black: return "#121212"
-        case .graphite: return "#3E3E42"
-        case .blue: return "#0A84FF"
-        case .indigo: return "#5E5CE6"
-        case .purple: return "#BF5AF2"
-        case .pink: return "#FF375F"
-        case .red: return "#FF453A"
-        case .orange: return "#FF9F0A"
-        case .yellow: return "#FFD60A"
-        case .green: return "#30D158"
-        case .teal: return "#40C8E0"
+        case .black: "#121212"
+        case .graphite: "#3E3E42"
+        case .blue: "#0A84FF"
+        case .indigo: "#5E5CE6"
+        case .purple: "#BF5AF2"
+        case .pink: "#FF375F"
+        case .red: "#FF453A"
+        case .orange: "#FF9F0A"
+        case .yellow: "#FFD60A"
+        case .green: "#30D158"
+        case .teal: "#40C8E0"
         }
     }
 
@@ -110,138 +95,107 @@ enum SpaceColorPreset: String, CaseIterable, Identifiable {
     var nsColor: NSColor { NSColor(color) }
 }
 
-extension Color {
-    init(hex: String) {
+/// An sRGB colour with the few operations the theme needs. Stored Space colours are "#RRGGBB".
+nonisolated struct RGB: Equatable {
+    var r, g, b: Double
+
+    init(r: Double, g: Double, b: Double) { (self.r, self.g, self.b) = (r, g, b) }
+
+    init?(hex: String) {
         let clean = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        var int: UInt64 = 0
-        Scanner(string: clean).scanHexInt64(&int)
-        let r, g, b: Double
+        guard let v = UInt64(clean, radix: 16) else { return nil }
         switch clean.count {
-        case 3:
-            r = Double((int >> 8) * 17) / 255.0
-            g = Double((int >> 4 & 0xF) * 17) / 255.0
-            b = Double((int & 0xF) * 17) / 255.0
-        case 6:
-            r = Double((int >> 16) & 0xFF) / 255.0
-            g = Double((int >> 8) & 0xFF) / 255.0
-            b = Double(int & 0xFF) / 255.0
-        default:
-            r = 0.5; g = 0.5; b = 0.5
+        case 6: self.init(r: Double(v >> 16 & 0xFF) / 255, g: Double(v >> 8 & 0xFF) / 255, b: Double(v & 0xFF) / 255)
+        case 3: self.init(r: Double(v >> 8 & 0xF) / 15, g: Double(v >> 4 & 0xF) / 15, b: Double(v & 0xF) / 15)
+        default: return nil
         }
-        self.init(red: r, green: g, blue: b)
     }
 
-    func toHex() -> String {
-        guard let nsColor = NSColor(self).usingColorSpace(.sRGB) else { return "#000000" }
-        let r = Int((nsColor.redComponent * 255).rounded())
-        let g = Int((nsColor.greenComponent * 255).rounded())
-        let b = Int((nsColor.blueComponent * 255).rounded())
-        return String(format: "#%02X%02X%02X", min(255, max(0, r)), min(255, max(0, g)), min(255, max(0, b)))
+    /// The colour a hue-only Space (no stored colour) has always used.
+    init(hue: Double) {
+        let c = NSColor(hue: hue, saturation: 0.75, brightness: 0.75, alpha: 1).usingColorSpace(.sRGB)!
+        self.init(r: c.redComponent, g: c.greenComponent, b: c.blueComponent)
+    }
+
+    var luminance: Double { 0.2126 * r + 0.7152 * g + 0.0722 * b }
+    var isNeutral: Bool { max(r, g, b) - min(r, g, b) < 0.08 }
+    var hex: String { String(format: "#%02X%02X%02X", Int((r * 255).rounded()), Int((g * 255).rounded()), Int((b * 255).rounded())) }
+
+    var hsb: (h: Double, s: Double, b: Double) {
+        let c = NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+        return (c.hueComponent, c.saturationComponent, c.brightnessComponent)
     }
 }
 
+extension Color {
+    init(hex: String) {
+        let c = RGB(hex: hex) ?? RGB(r: 0.5, g: 0.5, b: 0.5)
+        self.init(.sRGB, red: c.r, green: c.g, blue: c.b)
+    }
+
+    func toHex() -> String {
+        guard let c = NSColor(self).usingColorSpace(.sRGB) else { return "#000000" }
+        return RGB(r: c.redComponent, g: c.greenComponent, b: c.blueComponent).hex
+    }
+}
+
+/// Every colour derived from one Space: chrome gradient, accent, icon fill and badge text.
 struct SpaceTheme {
-    let accent: Color
-    let dotsTint: Color
-    let iconBackground: Color
-    let badgeForeground: Color
-    let isNearBlack: Bool
+    enum Kind { case black, graphite, light, color }
+
+    let base: RGB
+    let kind: Kind
 
     init(space: Space) {
-        let r, g, b: Double
-        if let hex = space.color {
-            let clean = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-            var int: UInt64 = 0
-            Scanner(string: clean).scanHexInt64(&int)
-            if clean.count == 6 {
-                r = Double((int >> 16) & 0xFF) / 255.0
-                g = Double((int >> 8) & 0xFF) / 255.0
-                b = Double(int & 0xFF) / 255.0
-            } else if clean.count == 3 {
-                r = Double((int >> 8) * 17) / 255.0
-                g = Double((int >> 4 & 0xF) * 17) / 255.0
-                b = Double((int & 0xF) * 17) / 255.0
-            } else {
-                let ns = NSColor(calibratedHue: CGFloat(space.hue), saturation: 0.75, brightness: 0.75, alpha: 1.0)
-                r = Double(ns.redComponent); g = Double(ns.greenComponent); b = Double(ns.blueComponent)
-            }
-        } else {
-            let ns = NSColor(calibratedHue: CGFloat(space.hue), saturation: 0.75, brightness: 0.75, alpha: 1.0)
-            r = Double(ns.redComponent); g = Double(ns.greenComponent); b = Double(ns.blueComponent)
-        }
+        base = space.color.flatMap(RGB.init(hex:)) ?? RGB(hue: space.hue)
+        let l = base.luminance
+        kind = l < 0.09 ? .black : base.isNeutral && l < 0.4 ? .graphite : l > 0.78 ? .light : .color
+    }
 
-        let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
-        let nearBlack = r < 0.14 && g < 0.14 && b < 0.14
-        let graphite = abs(r - g) < 0.08 && abs(g - b) < 0.08 && luminance >= 0.14 && luminance < 0.35
-        let veryLight = luminance > 0.78
-        isNearBlack = nearBlack
+    var isNeutralDark: Bool { kind == .black || kind == .graphite }
+    var prefersDarkChrome: Bool { isNeutralDark || base.luminance < 0.2 }
 
-        if nearBlack {
-            accent = Color(red: 0.90, green: 0.91, blue: 0.93)
-            dotsTint = Color(white: 0.92)
-            iconBackground = Color(red: 0.18, green: 0.18, blue: 0.20)
-            badgeForeground = Color(red: 0.10, green: 0.10, blue: 0.12)
-        } else if graphite {
-            accent = Color(red: 0.84, green: 0.85, blue: 0.88)
-            dotsTint = Color(white: 0.86)
-            iconBackground = Color(red: 0.28, green: 0.28, blue: 0.30)
-            badgeForeground = Color(red: 0.12, green: 0.12, blue: 0.14)
-        } else if veryLight {
-            accent = Color(red: max(0.15, r * 0.4), green: max(0.15, g * 0.4), blue: max(0.15, b * 0.4))
-            dotsTint = Color(red: r, green: g, blue: b)
-            iconBackground = Color(red: 0.35, green: 0.35, blue: 0.38)
-            badgeForeground = .white
-        } else if space.color != nil {
-            accent = Color(red: r, green: g, blue: b)
-            dotsTint = accent
-            iconBackground = Color(red: max(0.15, r * 0.85), green: max(0.15, g * 0.85), blue: max(0.15, b * 0.85))
-            badgeForeground = luminance > 0.6 ? .black : .white
-        } else {
-            accent = Color(hue: space.hue, saturation: 0.55, brightness: 0.9)
-            dotsTint = accent
-            iconBackground = Color(hue: space.hue, saturation: 0.55, brightness: 0.8)
-            badgeForeground = .white
+    var accent: Color {
+        switch kind {
+        case .black: return Color(white: 0.92)
+        case .graphite: return Color(white: 0.86)
+        case .light:
+            return Color(.sRGB, red: max(0.15, base.r * 0.45), green: max(0.15, base.g * 0.45), blue: max(0.15, base.b * 0.45))
+        case .color:
+            let (h, s, v) = base.hsb
+            return Color(hue: h, saturation: min(s, 0.8) * 0.8, brightness: max(v, 0.88))
         }
     }
 
-    func windowGradient(for space: Space, dark: Bool) -> LinearGradient {
-        if isNearBlack {
-            let start = dark ? Color(red: 0.085, green: 0.085, blue: 0.10) : Color(red: 0.24, green: 0.24, blue: 0.26)
-            let end = dark ? Color(red: 0.02, green: 0.02, blue: 0.025) : Color(red: 0.12, green: 0.12, blue: 0.14)
-            return LinearGradient(colors: [start, end], startPoint: .topLeading, endPoint: .bottomTrailing)
+    var iconBackground: Color {
+        switch kind {
+        case .black: return Color(white: 0.22)
+        case .graphite: return Color(white: 0.32)
+        case .light: return Color(.sRGB, red: base.r * 0.55, green: base.g * 0.55, blue: base.b * 0.55)
+        case .color:
+            let (h, s, _) = base.hsb
+            return Color(hue: h, saturation: min(s, 0.8) * 0.75, brightness: 0.78)
         }
+    }
 
-        if let hex = space.color {
-            let clean = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-            var int: UInt64 = 0
-            Scanner(string: clean).scanHexInt64(&int)
-            let r = Double((int >> 16) & 0xFF) / 255.0
-            let g = Double((int >> 8) & 0xFF) / 255.0
-            let b = Double(int & 0xFF) / 255.0
-            let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    /// Text on the accent (e.g. the Space badge): dark on the near-white accents, white otherwise.
+    var badgeForeground: Color { kind == .black || kind == .graphite ? Color(white: 0.1) : .white }
 
-            if abs(r - g) < 0.08 && abs(g - b) < 0.08 && luminance >= 0.14 && luminance < 0.35 {
-                let start = dark ? Color(red: 0.20, green: 0.20, blue: 0.22) : Color(red: 0.38, green: 0.38, blue: 0.40)
-                let end = dark ? Color(red: 0.09, green: 0.09, blue: 0.10) : Color(red: 0.24, green: 0.24, blue: 0.26)
-                return LinearGradient(colors: [start, end], startPoint: .topLeading, endPoint: .bottomTrailing)
-            }
-
-            let nsColor = NSColor(srgbRed: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: 1.0)
-            let h = Double(nsColor.hueComponent)
-            let s = Double(nsColor.saturationComponent)
-            let v = Double(nsColor.brightnessComponent)
-
-            let boost = dark ? 0.0 : 0.25
-            let start = Color(hue: h, saturation: min(1.0, max(0.4, s)), brightness: min(1.0, (v * 0.7) + boost))
-            let end = Color(hue: (h + 0.09).truncatingRemainder(dividingBy: 1), saturation: min(1.0, max(0.35, s * 0.85)), brightness: min(1.0, (v * 0.55) + boost))
-            return LinearGradient(colors: [start, end], startPoint: .topLeading, endPoint: .bottomTrailing)
+    func windowGradient(dark: Bool) -> LinearGradient {
+        let stops: [Color]
+        switch kind {
+        case .black:
+            stops = [Color(white: 0.10), Color(white: 0.03)]
+        case .graphite:
+            stops = [Color(white: 0.24), Color(white: 0.11)]
+        case .light, .color:
+            let (h, s, v) = base.hsb
+            let lift = dark ? 0.0 : 0.25
+            stops = [Color(hue: h, saturation: min(1, max(0.4, s)), brightness: min(1, v * 0.72 + lift)),
+                     Color(hue: (h + 0.09).truncatingRemainder(dividingBy: 1), saturation: min(1, max(0.35, s * 0.85)),
+                           brightness: min(1, v * 0.56 + lift))]
         }
-
-        let b = dark ? 0.0 : 0.25
-        return LinearGradient(colors: [Color(hue: space.hue, saturation: 0.75, brightness: 0.55 + b),
-                                       Color(hue: (space.hue + 0.09).truncatingRemainder(dividingBy: 1),
-                                             saturation: 0.6, brightness: 0.42 + b)],
-                              startPoint: .topLeading, endPoint: .bottomTrailing)
+        return LinearGradient(colors: stops, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }
 

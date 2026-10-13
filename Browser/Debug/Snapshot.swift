@@ -20,6 +20,13 @@ enum Snapshot {
                 postSwipe(dx: swipe, end: ProcessInfo.processInfo.environment["BROWSER_SWIPE_END"] != "0")
             }
         }
+        if let look = ProcessInfo.processInfo.environment["BROWSER_APPEARANCE"], !look.isEmpty {
+            NSApp.appearance = NSAppearance(named: look == "light" ? .aqua : .darkAqua)
+        }
+        if let tab = ProcessInfo.processInfo.environment["BROWSER_SETTINGS"], !tab.isEmpty {
+            UserDefaults.standard.set(tab, forKey: "settings.tab") // general, spaces, appearance, privacy
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay - 2) { SidebarActions.openSettings() }
+        }
         if ProcessInfo.processInfo.environment["BROWSER_PIP"] == "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay - 1.5) {
                 guard let root = NSApp.windows.first(where: \.isVisible)?.contentView,
@@ -42,18 +49,19 @@ enum Snapshot {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             // Floating panels (picture in picture) are written next to the main shot.
-            for (i, panel) in NSApp.windows.filter({ $0 is NSPanel && $0.isVisible }).enumerated() {
+            let main = NSApp.windows.first { $0.isVisible && !($0 is NSPanel) && $0.toolbar != nil }
+            for (i, panel) in NSApp.windows.filter({ $0.isVisible && $0 !== main && $0.contentView != nil }).enumerated() {
                 guard let v = panel.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
                 v.cacheDisplay(in: v.bounds, to: r)
                 try? r.representation(using: .png, properties: [:])?.write(to: URL(filePath: path + ".panel\(i).png"))
             }
-            guard let view = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) })?.contentView?.superview,
+            guard let view = main?.contentView?.superview,
                   let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(1) }
             view.cacheDisplay(in: view.bounds, to: rep)
             // Window chrome geometry next to the PNG, for checking alignment numerically.
             if let window = NSApp.windows.first(where: \.isVisible),
                let close = window.standardWindowButton(.closeButton), let zoom = window.standardWindowButton(.zoomButton) {
-                var info = "close=\(close.convert(close.bounds, to: nil)) zoom=\(zoom.convert(zoom.bounds, to: nil)) window=\(window.frame.size)"
+                var info = "windows=\(NSApp.windows.map { "\(type(of: $0)):\($0.title):\($0.isVisible)" })\nclose=\(close.convert(close.bounds, to: nil)) zoom=\(zoom.convert(zoom.bounds, to: nil)) window=\(window.frame.size)"
                 // Which view would receive a click at these window points (top-left coords)?
                 let frame = window.contentView!.superview!
                 for p in (ProcessInfo.processInfo.environment["BROWSER_HITTEST"] ?? "").split(separator: ";") {

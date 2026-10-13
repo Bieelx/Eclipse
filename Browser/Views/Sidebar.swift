@@ -53,8 +53,12 @@ struct SidebarMenu: View {
 }
 
 enum SidebarActions {
+    /// SwiftUI's openSettings action, captured by BrowserWindow so AppKit menus can use it too.
+    static var openSettingsAction: OpenSettingsAction?
+
     static func openSettings() {
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        openSettingsAction?()
+        NSApp.activate()
     }
 
     /// Honors System Settings › Desktop & Dock › "Double-click a window's title bar to".
@@ -750,70 +754,29 @@ struct TabMenu: View {
 }
 
 /// Space menu on the left, Space dots in a glass capsule, downloads on the right.
+/// Space badge on the left (switcher + Settings), Space dots in a glass capsule, downloads on the right.
 struct BottomBar: View {
     @Environment(BrowserStore.self) private var store
-    @State private var renaming: Space?
-    @State private var newName = ""
     @State private var showDownloads = false
-    @State private var showCustomColor = false
-    @State private var customColor: Color = .blue
 
     var body: some View {
         let space = store.activeSpace
         HStack(spacing: 0) {
             Menu {
-                Text(space.name)
-                Button("Rename Space…") { newName = space.name; renaming = space }
-                Menu("Color") {
-                    ForEach(SpaceColorPreset.allCases) { preset in
-                        Button {
-                            space.color = preset.hex
-                        } label: {
-                            Label {
-                                Text(preset.rawValue)
-                            } icon: {
-                                Image(nsImage: Theme.swatchImage(color: preset.nsColor))
-                            }
-                        }
-                    }
-                    Divider()
-                    Button("Custom…") {
-                        customColor = space.color.map(Color.init(hex:)) ?? Color(hue: space.hue, saturation: 0.7, brightness: 0.8)
-                        showCustomColor = true
-                    }
+                ForEach(store.spaces) { other in
+                    Toggle(other.name, isOn: Binding(get: { other.id == store.activeSpaceID },
+                                                     set: { if $0 { store.switchSpace(to: other) } }))
                 }
+                Divider()
                 Button("New Space") { store.addSpace() }
-                Button("New Folder") { store.newFolder() }
-                Divider()
-                Button("Import from Zen…") { store.importFromZen() }
-                Divider()
-                Button("Delete Space", role: .destructive) { store.delete(space) }
-                    .disabled(store.spaces.count == 1)
+                Button("Settings…") { SidebarActions.openSettings() }
             } label: {
-                Text(space.name.prefix(1).uppercased())
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(Theme.badgeForeground(for: space))
-                    .frame(width: Theme.controlSize - 6, height: Theme.controlSize - 6)
-                    .background(Theme.accent(for: space).gradient, in: .circle)
-                    .frame(width: Theme.controlSize, height: Theme.controlSize)
+                SpaceBadge(space: space, size: Theme.controlSize)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
-            .glassEffect(.regular.interactive(), in: .circle)
             .help(space.name)
-            .popover(isPresented: $showCustomColor, arrowEdge: .top) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Space Color").font(.system(size: 13, weight: .semibold))
-                    ColorPicker("Custom Color", selection: $customColor, supportsOpacity: false)
-                        .labelsHidden()
-                        .onChange(of: customColor) { _, newColor in
-                            space.color = newColor.toHex()
-                        }
-                }
-                .padding(14)
-                .frame(width: 180)
-            }
 
             Spacer(minLength: 8)
             SpaceDots()
@@ -826,11 +789,37 @@ struct BottomBar: View {
             .popover(isPresented: $showDownloads, arrowEdge: .top) { DownloadsPopover() }
         }
         .padding(.horizontal, 2)
-        .alert("Rename Space", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("Name", text: $newName)
-            Button("Rename") { if !newName.isEmpty { renaming?.name = newName } }
-            Button("Cancel", role: .cancel) {}
+    }
+}
+
+/// The Space's photo inside a thin accent ring with a small gap, or its initial on the accent.
+struct SpaceBadge: View {
+    let space: Space
+    let size: CGFloat
+
+    var body: some View {
+        Group {
+            if let avatar = space.avatar {
+                ZStack {
+                    Circle().strokeBorder(Theme.accent(for: space), lineWidth: 1.5)
+                    Image(nsImage: avatar)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: size - 7, height: size - 7)
+                        .clipShape(Circle())
+                }
+            } else {
+                Text(space.name.prefix(1).uppercased())
+                    .font(.system(size: size * 0.4, weight: .bold, design: .rounded))
+                    .foregroundStyle(Theme.badgeForeground(for: space))
+                    .frame(width: size - 6, height: size - 6)
+                    .background(Theme.accent(for: space).gradient, in: .circle)
+                    .frame(width: size, height: size)
+                    .glassEffect(.regular.interactive(), in: .circle)
+            }
         }
+        .frame(width: size, height: size)
+        .contentShape(Circle())
     }
 }
 
