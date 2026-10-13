@@ -13,6 +13,11 @@ struct BrowserApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)
         .commands { BrowserCommands(store: store) }
+
+        Settings {
+            SettingsView()
+                .environment(store)
+        }
     }
 }
 

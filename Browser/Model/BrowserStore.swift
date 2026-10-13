@@ -4,6 +4,33 @@ import WebKit
 
 enum CommandMode { case navigate }
 
+public nonisolated enum IdleUnloadTimeout: Int, CaseIterable, Identifiable, Codable, Sendable {
+    case never = 0
+    case fifteenMinutes = 15
+    case thirtyMinutes = 30
+    case sixtyMinutes = 60
+
+    public var id: Int { rawValue }
+
+    public var title: String {
+        switch self {
+        case .never: return "Never"
+        case .fifteenMinutes: return "15 minutes"
+        case .thirtyMinutes: return "30 minutes"
+        case .sixtyMinutes: return "60 minutes"
+        }
+    }
+
+    public var timeInterval: TimeInterval? {
+        switch self {
+        case .never: return nil
+        case .fifteenMinutes: return 15 * 60
+        case .thirtyMinutes: return 30 * 60
+        case .sixtyMinutes: return 60 * 60
+        }
+    }
+}
+
 @Observable
 final class BrowserStore {
     var spaces: [Space]
@@ -33,6 +60,7 @@ final class BrowserStore {
         delegate.store = self
         save()
         startIdleUnloading()
+        Task { await TrackerBlocker.shared.setup(with: self) }
         #if DEBUG
         PopOutPlayer.debugStore = self
         Snapshot.scheduleIfRequested()
@@ -234,6 +262,7 @@ final class BrowserStore {
         // Golden-ratio hue steps keep consecutive Spaces visually distinct.
         let hue = (activeSpace.hue + 0.618).truncatingRemainder(dividingBy: 1)
         let space = Space(name: "Space \(spaces.count + 1)", hue: hue)
+        TrackerBlocker.shared.apply(to: space)
         spaces.append(space)
         switchSpace(to: space)
     }
@@ -258,11 +287,20 @@ final class BrowserStore {
 
     // MARK: Memory
 
-    /// Tabs idle this long lose their web view (and content process) until shown again.
-    // ponytail: fixed timeout, make it a setting if 30 min proves wrong.
-    static let unloadAfter: TimeInterval = 30 * 60
+    static let idleTimeoutKey = "settings.idleUnloadTimeout"
+
+    static var unloadAfter: TimeInterval? {
+        if UserDefaults.standard.object(forKey: idleTimeoutKey) != nil {
+            let val = UserDefaults.standard.integer(forKey: idleTimeoutKey)
+            if let timeout = IdleUnloadTimeout(rawValue: val) {
+                return timeout.timeInterval
+            }
+        }
+        return 30 * 60
+    }
 
     func unloadIdleTabs() async {
+        guard let timeout = Self.unloadAfter else { return }
         // Background media that stopped no longer needs to stay attached to the window.
         for tab in spaces.flatMap(\.allTabs) where tab.isPlayingMedia && tab.id != selectedTab?.id {
             await tab.refreshMediaState()
@@ -270,7 +308,7 @@ final class BrowserStore {
         let now = Date()
         for space in spaces {
             for tab in space.allTabs where tab.isLoaded && tab.id != selectedTab?.id
-                && now.timeIntervalSince(tab.lastActive) > Self.unloadAfter {
+                && now.timeIntervalSince(tab.lastActive) > timeout {
                 // Keep anything playing audio/video or using camera/mic.
                 guard let webView = tab.webView,
                       await webView.requestMediaPlaybackState() != .playing,

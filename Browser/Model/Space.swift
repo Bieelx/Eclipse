@@ -73,6 +73,9 @@ final class Space: Identifiable {
         configuration.upgradeKnownHostsToHTTPS = true
         // Popups inherit this: WebKit hands createWebViewWith a copy of the opener's configuration.
         configuration.applicationNameForUserAgent = Self.safariUserAgentSuffix
+        if let ruleList = TrackerBlocker.shared.ruleList, TrackerBlocker.isEnabled {
+            configuration.userContentController.add(ruleList)
+        }
         return configuration
     }()
 

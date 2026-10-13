@@ -1,11 +1,39 @@
 import Foundation
 
+public nonisolated enum SearchEngine: String, CaseIterable, Identifiable, Codable, Sendable {
+    case google = "Google"
+    case duckDuckGo = "DuckDuckGo"
+    case bing = "Bing"
+    case ecosia = "Ecosia"
+    case kagi = "Kagi"
+
+    public var id: String { rawValue }
+
+    public var searchURLString: String {
+        switch self {
+        case .google: return "https://www.google.com/search"
+        case .duckDuckGo: return "https://duckduckgo.com/"
+        case .bing: return "https://www.bing.com/search"
+        case .ecosia: return "https://www.ecosia.org/search"
+        case .kagi: return "https://kagi.com/search"
+        }
+    }
+}
+
 /// Turns whatever the user typed into the command field into a URL to load.
 nonisolated enum AddressInput {
-    // ponytail: hardcoded engine, add a setting when a second engine is wanted.
-    static let searchURL = "https://www.google.com/search"
+    static let searchEngineKey = "settings.searchEngine"
 
-    static func url(for raw: String) -> URL? {
+    static var defaultEngine: SearchEngine {
+        if let raw = UserDefaults.standard.string(forKey: searchEngineKey),
+           let engine = SearchEngine(rawValue: raw) {
+            return engine
+        }
+        return .google
+    }
+
+    static func url(for raw: String, engine: SearchEngine? = nil) -> URL? {
+        let activeEngine = engine ?? defaultEngine
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         if !text.contains(where: \.isWhitespace) {
@@ -18,7 +46,7 @@ nonisolated enum AddressInput {
                 return URL(string: "\(scheme)://\(text)")
             }
         }
-        var components = URLComponents(string: searchURL)!
+        var components = URLComponents(string: activeEngine.searchURLString)!
         components.queryItems = [URLQueryItem(name: "q", value: text)]
         return components.url
     }

@@ -1,6 +1,6 @@
 // Runnable check for AddressInput. Run: ./scripts/check-address.sh
-func expect(_ input: String, _ expected: String) {
-    let got = AddressInput.url(for: input)?.absoluteString ?? "nil"
+func expect(_ input: String, _ expected: String, engine: SearchEngine? = nil) {
+    let got = AddressInput.url(for: input, engine: engine)?.absoluteString ?? "nil"
     precondition(got == expected, "\(input): expected \(expected), got \(got)")
 }
 
@@ -20,6 +20,11 @@ func expect(_ input: String, _ expected: String) {
         expect("javascript:alert(1)", "https://www.google.com/search?q=javascript:alert(1)")
         expect("JavaScript:alert(document.cookie)//x.com", "https://www.google.com/search?q=JavaScript:alert(document.cookie)//x.com")
         expect("javascript:void(0)", "https://www.google.com/search?q=javascript:void(0)")
+        // Checks for alternative search engines
+        expect("swift concurrency", "https://duckduckgo.com/?q=swift%20concurrency", engine: .duckDuckGo)
+        expect("swift concurrency", "https://www.bing.com/search?q=swift%20concurrency", engine: .bing)
+        expect("swift concurrency", "https://www.ecosia.org/search?q=swift%20concurrency", engine: .ecosia)
+        expect("swift concurrency", "https://kagi.com/search?q=swift%20concurrency", engine: .kagi)
         precondition(AddressInput.url(for: "   ") == nil)
         print("address checks passed")
     }
