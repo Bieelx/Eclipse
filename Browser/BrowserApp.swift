@@ -15,15 +15,26 @@ struct BrowserApp: App {
                     store.insert(BrowserTab(url: url), after: store.selectedTab, select: true)
                     store.commandMode = nil
                 }
+                .task { await ExtensionManager.shared.start(store) }
         }
         .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)
-        .commands { BrowserCommands(store: store) }
+        .commands {
+            BrowserCommands(store: store)
+            ExtensionCommands()
+        }
 
         Settings {
             SettingsView()
                 .environment(store)
         }
+
+        Window("Extensions", id: ExtensionsView.windowID) {
+            ExtensionsView()
+        }
+        .defaultSize(width: 560, height: 440)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
     }
 }
 

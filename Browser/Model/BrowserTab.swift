@@ -48,6 +48,7 @@ final class BrowserTab: Identifiable {
     /// Returns the live web view, creating and loading it on first use.
     func loadedWebView(configuration: WKWebViewConfiguration, delegate: WebViewDelegate) -> WKWebView {
         if let webView { return webView }
+        let configuration = ExtensionManager.shared.webViewConfiguration(for: url) ?? configuration
         let webView = WKWebView(frame: .zero, configuration: configuration)
         attach(webView, delegate: delegate)
         // Load on the next turn so KVO changes don't land in the middle of a SwiftUI update.

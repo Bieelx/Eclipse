@@ -41,6 +41,7 @@ struct SettingsView: View {
 
 struct GeneralSettingsView: View {
     @Environment(BrowserStore.self) private var store
+    @Environment(\.openWindow) private var openWindow
     @AppStorage(AddressInput.searchEngineKey) private var searchEngine = SearchEngine.google.rawValue
     @AppStorage(BrowserStore.idleTimeoutKey) private var idleTimeout = 30
 
@@ -63,6 +64,12 @@ struct GeneralSettingsView: View {
                 Text("Inactive tabs are automatically unloaded to save system memory. Audio, video, and active calls stay loaded.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            }
+
+            Section("Extensions") {
+                LabeledContent("Chrome and Firefox extensions") {
+                    Button("Manage…") { openWindow(id: ExtensionsView.windowID) }
+                }
             }
 
             Section("Import") {

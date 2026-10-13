@@ -85,6 +85,7 @@ final class Space: Identifiable {
         if let ruleList = TrackerBlocker.shared.ruleList, TrackerBlocker.isEnabled {
             configuration.userContentController.add(ruleList)
         }
+        configuration.webExtensionController = ExtensionManager.shared.controller
         return configuration
     }()
 

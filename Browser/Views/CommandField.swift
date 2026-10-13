@@ -52,6 +52,10 @@ struct CommandField: View {
                         .contentShape(Rectangle())
                         .onTapGesture { store.commandMode = .navigate }
                 }
+                if !floating, !editing {
+                    // Extension buttons ride in the address pill, like Arc's URL bar.
+                    ExtensionActionsView(iconSize: 14, spacing: 0)
+                }
                 if !floating, !editing, let tab = store.selectedTab, tab.url != nil {
                     Button { showSiteSettings.toggle() } label: {
                         Image(systemName: "slider.horizontal.3")
