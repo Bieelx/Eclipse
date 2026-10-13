@@ -6,6 +6,13 @@ import WebKit
 /// so UI work can be reviewed without screen-recording permission.
 enum Snapshot {
     static func scheduleIfRequested() {
+        // Measurement aid: BROWSER_CYCLE_TABS=1 selects every tab of the active Space in turn, so each
+        // one loads as if the user had clicked through them.
+        if ProcessInfo.processInfo.environment["BROWSER_CYCLE_TABS"] == "1", let store = PopOutPlayer.debugStore {
+            for (i, tab) in store.activeSpace.allTabs.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1 + Double(i) * 2.5) { store.select(tab) }
+            }
+        }
         guard let path = ProcessInfo.processInfo.environment["BROWSER_SNAPSHOT"] else { return }
         let delay = Double(ProcessInfo.processInfo.environment["BROWSER_SNAPSHOT_DELAY"] ?? "") ?? 4
         if let swipe = ProcessInfo.processInfo.environment["BROWSER_SWIPE"].flatMap(Double.init) {
