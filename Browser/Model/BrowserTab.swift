@@ -16,6 +16,16 @@ final class BrowserTab: Identifiable {
     var canGoForward = false
     var lastActive = Date()
     var isLoaded = false
+    /// Camera or microphone in use (calls). Such tabs stay attached to the window in the background.
+    var isCapturing = false
+    /// Audio/video was playing when the user last left the tab; also kept attached.
+    var isPlayingMedia = false
+    /// The web view currently lives in the floating picture-in-picture panel.
+    var isPoppedOut = false
+
+    /// Background tabs that must keep running at full speed: calls and playing media. A web view
+    /// removed from the window is treated by WebKit as hidden and gets throttled.
+    var keepsAlive: Bool { isLoaded && (isCapturing || isPlayingMedia) }
 
     /// Created lazily on first display so restored sessions cost no WebKit processes.
     @ObservationIgnored private(set) var webView: WKWebView?
@@ -76,7 +86,23 @@ final class BrowserTab: Identifiable {
             webView.observe(\.canGoForward) { [weak self] wv, _ in
                 MainActor.assumeIsolated { self?.canGoForward = wv.canGoForward }
             },
+            webView.observe(\.cameraCaptureState) { [weak self] wv, _ in
+                MainActor.assumeIsolated { self?.updateCapture(wv) }
+            },
+            webView.observe(\.microphoneCaptureState) { [weak self] wv, _ in
+                MainActor.assumeIsolated { self?.updateCapture(wv) }
+            },
         ]
+    }
+
+    private func updateCapture(_ webView: WKWebView) {
+        isCapturing = webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none
+    }
+
+    /// Asks WebKit whether this page is playing media right now.
+    func refreshMediaState() async {
+        guard let webView else { isPlayingMedia = false; return }
+        isPlayingMedia = await webView.requestMediaPlaybackState() == .playing
     }
 
     func load(_ url: URL) {
@@ -86,7 +112,10 @@ final class BrowserTab: Identifiable {
 
     /// Releases the web view and its content process; the tab reloads on next display.
     func unload() {
+        if isPoppedOut { PopOutPlayer.shared.close() }
         observations = []
+        isCapturing = false
+        isPlayingMedia = false
         webView?.removeFromSuperview()
         webView = nil
         isLoaded = false

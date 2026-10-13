@@ -13,11 +13,20 @@ enum Snapshot {
                 postSwipe(dx: swipe, end: ProcessInfo.processInfo.environment["BROWSER_SWIPE_END"] != "0")
             }
         }
+        if ProcessInfo.processInfo.environment["BROWSER_PIP"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay - 1.5) {
+                guard let root = NSApp.windows.first(where: \.isVisible)?.contentView,
+                      let webView = firstWebView(in: root),
+                      let tab = PopOutPlayer.debugTab(for: webView) else { return }
+                PopOutPlayer.shared.open(tab)
+            }
+        }
         if let script = ProcessInfo.processInfo.environment["BROWSER_EVAL"], !script.isEmpty {
             // Runs JS in the visible page and stores the result next to the PNG (out.png.eval.txt).
             DispatchQueue.main.asyncAfter(deadline: .now() + delay - 0.8) {
-                guard let root = NSApp.windows.first(where: \.isVisible)?.contentView,
-                      let webView = firstWebView(in: root) else { return }
+                // Prefer a floating panel's page (picture in picture), else the main window's.
+                let roots = NSApp.windows.filter(\.isVisible).sorted { ($0 is NSPanel ? 0 : 1) < ($1 is NSPanel ? 0 : 1) }
+                guard let webView = roots.lazy.compactMap({ $0.contentView.flatMap(firstWebView(in:)) }).first else { return }
                 webView.evaluateJavaScript(script) { result, error in
                     let text = error.map { "error: \($0)" } ?? String(describing: result ?? "nil")
                     try? text.write(toFile: path + ".eval.txt", atomically: true, encoding: .utf8)
@@ -25,7 +34,13 @@ enum Snapshot {
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            guard let view = NSApp.windows.first(where: \.isVisible)?.contentView?.superview,
+            // Floating panels (picture in picture) are written next to the main shot.
+            for (i, panel) in NSApp.windows.filter({ $0 is NSPanel && $0.isVisible }).enumerated() {
+                guard let v = panel.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+                v.cacheDisplay(in: v.bounds, to: r)
+                try? r.representation(using: .png, properties: [:])?.write(to: URL(filePath: path + ".panel\(i).png"))
+            }
+            guard let view = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) })?.contentView?.superview,
                   let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(1) }
             view.cacheDisplay(in: view.bounds, to: rep)
             // Window chrome geometry next to the PNG, for checking alignment numerically.

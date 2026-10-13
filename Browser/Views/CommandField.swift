@@ -82,7 +82,7 @@ struct CommandField: View {
                 .padding([.horizontal, .bottom], 6)
             }
         }
-        .glassEffect(.regular, in: .rect(cornerRadius: floating ? 18 : 12, style: .continuous))
+        .glassEffect(.regular, in: .rect(cornerRadius: floating ? 24 : 18, style: .continuous))
         .padding(.trailing, floating ? 0 : 6)
         .onAppear { if editing { beginEditing() } else { showCurrent() } }
         .onChange(of: store.commandMode) { _, mode in

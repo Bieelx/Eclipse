@@ -34,6 +34,7 @@ final class BrowserStore {
         save()
         startIdleUnloading()
         #if DEBUG
+        PopOutPlayer.debugStore = self
         Snapshot.scheduleIfRequested()
         #endif
         // Flush the debounced save on quit; owned by the store so it doesn't depend on any view.
@@ -80,7 +81,10 @@ final class BrowserStore {
     func select(_ tab: BrowserTab) {
         guard let space = space(of: tab) else { return }
         if space.id != activeSpaceID { switchSpace(to: space) }
-        space.selectedTab?.lastActive = Date() // idle time counts from when the user left it
+        if let leaving = space.selectedTab, leaving.id != tab.id {
+            leaving.lastActive = Date() // idle time counts from when the user left it
+            Task { await leaving.refreshMediaState() }
+        }
         space.selectedTabID = tab.id
         tab.lastActive = Date()
     }
@@ -259,6 +263,10 @@ final class BrowserStore {
     static let unloadAfter: TimeInterval = 30 * 60
 
     func unloadIdleTabs() async {
+        // Background media that stopped no longer needs to stay attached to the window.
+        for tab in spaces.flatMap(\.allTabs) where tab.isPlayingMedia && tab.id != selectedTab?.id {
+            await tab.refreshMediaState()
+        }
         let now = Date()
         for space in spaces {
             for tab in space.allTabs where tab.isLoaded && tab.id != selectedTab?.id

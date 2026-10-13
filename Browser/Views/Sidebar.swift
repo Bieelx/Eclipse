@@ -659,6 +659,8 @@ struct TabMenu: View {
         if section == .pinned {
             Button("New Folder") { store.newFolder() }
         }
+        Button(tab.isPoppedOut ? "Exit Picture in Picture" : "Picture in Picture") { PopOutPlayer.shared.toggle(tab) }
+            .disabled(!tab.isLoaded)
         Button("Copy Link") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(tab.url?.absoluteString ?? "", forType: .string)

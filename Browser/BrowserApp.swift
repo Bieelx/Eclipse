@@ -36,6 +36,9 @@ struct BrowserCommands: Commands {
             Button("Reload") { store.selectedTab?.webView?.reload() }.keyboardShortcut("r")
             Button("Stop") { store.selectedTab?.webView?.stopLoading() }.keyboardShortcut(".")
             Divider()
+            Button("Picture in Picture") { if let t = store.selectedTab { PopOutPlayer.shared.toggle(t) } }
+                .keyboardShortcut("p", modifiers: [.command, .option])
+                .disabled(store.selectedTab?.isLoaded != true)
             Button("Pin / Unpin Tab") { if let t = store.selectedTab { store.togglePin(t) } }.keyboardShortcut("d")
             Divider()
             Button("Zoom In") { store.stepZoom(1) }.keyboardShortcut("+")

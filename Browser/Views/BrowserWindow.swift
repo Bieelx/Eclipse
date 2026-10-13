@@ -75,11 +75,18 @@ struct ContentPanel: View {
     @Environment(BrowserStore.self) private var store
 
     var body: some View {
+        let tab = store.selectedTab
+        let showsPage = tab.map { ($0.url != nil || $0.isLoaded) && !$0.isPoppedOut } ?? false
+        // Calls and playing media in other tabs stay attached (behind the page) so WebKit keeps them
+        // running at full speed instead of throttling them as hidden.
+        let live = store.spaces.flatMap(\.allTabs).filter { $0.keepsAlive && !$0.isPoppedOut && $0.id != tab?.id }
         ZStack(alignment: .top) {
-            if let tab = store.selectedTab, tab.url != nil || tab.isLoaded {
-                WebViewHost(tab: tab, configuration: store.activeSpace.configuration, delegate: store.delegate,
-                            takeFocus: store.commandMode == nil)
+            WebViewHost(tab: showsPage ? tab : nil, live: live, configuration: store.activeSpace.configuration,
+                        delegate: store.delegate, takeFocus: store.commandMode == nil)
+            if showsPage, let tab {
                 LoadingBar(tab: tab, hue: store.activeSpace.hue)
+            } else if let tab, tab.isPoppedOut {
+                PoppedOutPlaceholder(tab: tab)
             } else {
                 StartPage()
             }
@@ -97,9 +104,11 @@ struct ContentPanel: View {
     }
 }
 
-/// Hosts whichever tab's WKWebView is current; swapping subviews keeps every tab's page alive.
+/// Hosts the selected tab's WKWebView on top, plus any kept-alive background tabs (invisible,
+/// underneath). Moving views in and out of one container keeps every page alive across switches.
 struct WebViewHost: NSViewRepresentable {
-    let tab: BrowserTab
+    let tab: BrowserTab?
+    let live: [BrowserTab]
     let configuration: WKWebViewConfiguration
     let delegate: WebViewDelegate
     let takeFocus: Bool
@@ -111,14 +120,49 @@ struct WebViewHost: NSViewRepresentable {
     }
 
     func updateNSView(_ container: NSView, context: Context) {
-        let webView = tab.loadedWebView(configuration: configuration, delegate: delegate)
-        guard container.subviews.first !== webView else { return }
-        container.subviews.forEach { $0.removeFromSuperview() }
-        webView.frame = container.bounds
-        webView.autoresizingMask = [.width, .height]
-        container.addSubview(webView)
+        let front = tab?.loadedWebView(configuration: configuration, delegate: delegate)
+        let back = live.compactMap(\.webView).filter { $0 !== front }
+        let wanted = back + [front].compactMap { $0 }
+        for view in container.subviews where !wanted.contains(where: { $0 === view }) {
+            view.removeFromSuperview()
+        }
+        for view in wanted {
+            view.alphaValue = view === front ? 1 : 0
+            if view.superview !== container {
+                view.frame = container.bounds
+                view.autoresizingMask = [.width, .height]
+                container.addSubview(view, positioned: .below, relativeTo: nil)
+            }
+        }
+        guard let front else { return }
+        if container.subviews.last !== front { container.addSubview(front, positioned: .above, relativeTo: nil) }
         // A newly shown page gets the keyboard, unless the command field is taking it.
-        if takeFocus { DispatchQueue.main.async { webView.window?.makeFirstResponder(webView) } }
+        if context.coordinator.lastFront !== front, takeFocus {
+            DispatchQueue.main.async { front.window?.makeFirstResponder(front) }
+        }
+        context.coordinator.lastFront = front
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator {
+        weak var lastFront: WKWebView?
+    }
+}
+
+/// Shown in place of a page that is playing in the floating picture-in-picture panel.
+struct PoppedOutPlaceholder: View {
+    let tab: BrowserTab
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "pip").font(.system(size: 34, weight: .light)).foregroundStyle(.secondary)
+            Text("Playing in Picture in Picture").font(.headline)
+            Button("Bring Back") { PopOutPlayer.shared.close() }
+                .buttonStyle(.glass)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.background)
     }
 }
 
@@ -170,6 +214,7 @@ struct StartPage: View {
             RadialGradient(colors: [Theme.accent(store.activeSpace.hue).opacity(scheme == .dark ? 0.10 : 0.12), .clear],
                            center: .center, startRadius: 0, endRadius: 520)
         }
+        .background(.background) // opaque: kept-alive pages sit underneath
         .onAppear { focused = store.commandMode == nil }
         .onChange(of: store.startPageFocusRequest) { focused = true }
         .onChange(of: store.selectedTab?.id) { text = ""; focused = store.commandMode == nil }
