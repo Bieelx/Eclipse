@@ -4,5 +4,20 @@ build/
 DerivedData/
 xcuserdata/
 *.xcuserstate
-.claude/worktrees/
+.claude/
 .claude-flow/
+dist/
+
+# Local development tools and reference material
+.codex/
+.agents/
+.cursor/
+.aider*
+.continue/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.cursorrules
+.cursorignore
+.github/copilot-instructions.md
+inspiracao/

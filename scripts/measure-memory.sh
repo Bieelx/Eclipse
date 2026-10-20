@@ -8,9 +8,9 @@ cd "$(dirname "$0")/.."
 session="$(mktemp -d)/session.json"; cp "$1" "$session"
 tabs=$(/usr/bin/grep -o '"url"' "$session" | /usr/bin/wc -l | /usr/bin/tr -d ' ')
 before=$(/bin/ps -axo pid=,comm= | /usr/bin/grep -E "com.apple.WebKit" | /usr/bin/awk '{print $1}' | /usr/bin/sort)
-/usr/bin/open -n --env BROWSER_SESSION="$session" --env BROWSER_CYCLE_TABS=1 build/DerivedData/Build/Products/Debug/Browser.app
+/usr/bin/open -n --env BROWSER_SESSION="$session" --env BROWSER_CYCLE_TABS=1 build/DerivedData/Build/Products/Debug/Eclipse.app
 sleep $(( tabs * 3 + ${2:-15} ))
-app=$(/usr/bin/pgrep -n -f "^$PWD/build/DerivedData/Build/Products/Debug/Browser.app/Contents/MacOS/Browser")
+app=$(/usr/bin/pgrep -n -f "^$PWD/build/DerivedData/Build/Products/Debug/Eclipse.app/Contents/MacOS/Eclipse")
 after=$(/bin/ps -axo pid=,comm= | /usr/bin/grep -E "com.apple.WebKit" | /usr/bin/awk '{print $1}' | /usr/bin/sort)
 new=$(/usr/bin/comm -13 <(echo "$before") <(echo "$after"))
 total=0

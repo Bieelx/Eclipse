@@ -2,7 +2,8 @@ import SwiftUI
 import Observation
 import WebKit
 
-enum CommandMode { case navigate }
+/// navigate: the field edits the current tab's address. newTab: ⌘T, the result opens in a new tab.
+enum CommandMode { case navigate, newTab }
 
 public nonisolated enum IdleUnloadTimeout: Int, CaseIterable, Identifiable, Codable, Sendable {
     case never = 0
@@ -38,29 +39,64 @@ final class BrowserStore {
     var isSidebarVisible: Bool
     /// Non-nil while the command field is open; tells it whether Enter navigates or opens a tab.
     var commandMode: CommandMode?
+    /// The open command field floats over the page (⌘T, or any mode in focus mode) instead of the sidebar.
+    var floatsCommandField: Bool { commandMode == .newTab || (commandMode != nil && !isSidebarVisible) }
+    /// The tab a Space switch landed on: its blank page waits instead of opening the search field.
+    @ObservationIgnored var landedTabID: UUID?
     /// Traffic-light cluster in window coordinates (top-left origin); the sidebar aligns to it.
     var windowControls = CGRect(x: 14, y: 12, width: 54, height: 16)
-    /// Bumped to put the keyboard back in the start page's search field.
-    var startPageFocusRequest = 0
     /// Direction of the last Space switch, so the sidebar slides the right way.
     var spaceSwitchEdge: Edge = .trailing
     /// Non-nil while the sidebar's rename-folder prompt is up.
     var folderToRename: TabFolder?
+    /// Non-nil while the sidebar shows the library (downloads, media, settings…) instead of tabs.
+    var library: LibrarySection?
+    /// Find-in-page bar for the selected tab.
+    var isFindBarVisible = false
+    /// ⌘F / ⌘G / ⇧⌘G from the menu, picked up by the find bar.
+    var findRequest = FindRequest()
+    /// Second tab shown beside the selected one (split view), per Space.
+    var splitTabIDs: [UUID: UUID] = [:]
+    var linkPreview: BrowserTab?
+    var linkPreviewSourceID: UUID?
+    var linkPreviewSourceHost: String?
+    /// Secondary windows must not overwrite the main window's saved session.
+    let persistsSession: Bool
+    /// Private window: throwaway website data, nothing saved (session, history, icons).
+    let isPrivate: Bool
+    /// The persistent (non-private) store, for things outside any window, like notification clicks.
+    static weak var main: BrowserStore?
 
     @ObservationIgnored let delegate = WebViewDelegate()
+    /// Tab under the pointer in the sidebar, for middle-click to close.
+    @ObservationIgnored var hoveredTab: BrowserTab?
     @ObservationIgnored private var recentlyClosed: [(spaceID: UUID, tab: TabState)] = []
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var memoryPressure: DispatchSourceMemoryPressure?
 
-    init(session: SessionSnapshot? = SessionFile.load()) {
+    init(session: SessionSnapshot? = SessionFile.load(), isPrivate: Bool = false, persistsSession: Bool = true) {
         let session = session ?? .fresh
-        spaces = session.spaces.map(Space.init(state:))
+        self.isPrivate = isPrivate
+        self.persistsSession = persistsSession
+        let restored = session.spaces.map(Space.init(state:))
+        for space in restored { space.isPrivate = isPrivate }
+        spaces = restored
         activeSpaceID = session.activeSpaceID
         isSidebarVisible = session.sidebarVisible
         if !spaces.contains(where: { $0.id == activeSpaceID }) { activeSpaceID = spaces[0].id }
+        if !BrowserSettings.restoreTabs {
+            // "Start with a new tab": Spaces, Essentials, folders and pinned tabs stay; open tabs go.
+            for space in spaces {
+                space.tabs = []
+                if !space.allTabs.contains(where: { $0.id == space.selectedTabID }) { space.selectedTabID = nil }
+            }
+        }
         delegate.store = self
-        save()
         startIdleUnloading()
         Task { await TrackerBlocker.shared.setup(with: self) }
+        guard !isPrivate, persistsSession else { return }
+        Self.main = self
+        save()
         #if DEBUG
         PopOutPlayer.debugStore = self
         Snapshot.scheduleIfRequested()
@@ -72,6 +108,21 @@ final class BrowserStore {
         }
     }
 
+    /// A new private window's store: one dark Space on a non-persistent data store.
+    static func makePrivate() -> BrowserStore {
+        let space = SpaceState(id: UUID(), name: String(localized: "Private"), hue: 0.75, color: "#1D1430",
+                               pinned: [], tabs: [], selectedTabID: nil)
+        return BrowserStore(session: SessionSnapshot(spaces: [space], activeSpaceID: space.id, sidebarVisible: true),
+                            isPrivate: true)
+    }
+
+    /// Releases every page (and its WebKit process) when a private window closes.
+    func closeAll() {
+        closeLinkPreview()
+        spaces.flatMap(\.allTabs).forEach { $0.unload() }
+        spaces.forEach { $0.tabs = [] }
+    }
+
     var activeSpace: Space { spaces.first { $0.id == activeSpaceID } ?? spaces[0] }
     var selectedTab: BrowserTab? { activeSpace.selectedTab }
 
@@ -80,33 +131,30 @@ final class BrowserStore {
 
     func submit(_ text: String) {
         guard let url = AddressInput.url(for: text) else { return }
-        if selectedTab == nil {
-            insert(BrowserTab(url: url), after: nil, select: true)
+        // A new-tab search reuses a blank tab instead of leaving it behind.
+        if let tab = selectedTab, commandMode != .newTab || tab.url == nil {
+            tab.load(url)
         } else {
-            selectedTab?.load(url)
+            insert(BrowserTab(url: url), after: nil, select: true)
         }
         commandMode = nil
         focusWebView()
     }
 
-    /// Cmd+T: a blank tab whose start page holds the search field; an already blank tab is reused.
+    /// Cmd+T: the search field floats over the blurred page; the tab only opens once something is chosen.
     func newTab() {
-        commandMode = nil
-        if let tab = selectedTab, tab.url == nil {
-            startPageFocusRequest += 1
-        } else {
-            insert(BrowserTab(url: nil), after: nil, select: true)
-        }
+        commandMode = .newTab
     }
 
     func focusWebView() {
-        guard let webView = selectedTab?.webView else { return }
+        guard let webView = (linkPreview ?? selectedTab)?.webView else { return }
         webView.window?.makeFirstResponder(webView)
     }
 
     // MARK: Tabs
 
     func select(_ tab: BrowserTab) {
+        if selectedTab?.id != tab.id { closeLinkPreview() }
         guard let space = space(of: tab) else { return }
         if space.id != activeSpaceID { switchSpace(to: space) }
         if let leaving = space.selectedTab, leaving.id != tab.id {
@@ -126,17 +174,22 @@ final class BrowserStore {
     }
 
     func close(_ tab: BrowserTab) {
+        if tab === linkPreview { closeLinkPreview(); return }
+        if tab.id == linkPreviewSourceID { closeLinkPreview() }
         guard let space = space(of: tab) else { return }
         if space.section(of: tab) != .tabs {
-            // Closing an Essential or pinned tab only unloads it; it stays until unpinned.
+            // Closing an Essential or pinned tab only unloads it and sends it back to its pinned page.
             tab.unload()
+            if let pinned = tab.pinnedURL { tab.url = pinned }
             if space.selectedTabID == tab.id { space.selectedTabID = space.tabs.first?.id }
             return
         }
         guard let i = space.tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         recentlyClosed.append((space.id, TabState(tab)))
+        if recentlyClosed.count > 50 { recentlyClosed.removeFirst() }
         space.tabs.remove(at: i)
         tab.unload()
+        if splitTabIDs[space.id] == tab.id { splitTabIDs[space.id] = nil }
         if space.selectedTabID == tab.id {
             // A closing popup (e.g. a sign-in window) hands focus back to the page that opened it.
             let opener = space.allTabs.first { $0.id == tab.openerID }
@@ -145,7 +198,14 @@ final class BrowserStore {
         }
     }
 
+    /// Close only the regular tabs captured when the sweep started. Tabs opened, pinned, or moved
+    /// during the animation are left alone. Reuse normal close for PiP, split view, and reopening.
+    func closeUnpinnedTabs(in space: Space, matching ids: Set<UUID>) {
+        for tab in space.tabs where ids.contains(tab.id) { close(tab) }
+    }
+
     func closeSelectedTab() {
+        if linkPreview != nil { closeLinkPreview(); return }
         if let tab = selectedTab { close(tab) }
     }
 
@@ -174,43 +234,176 @@ final class BrowserStore {
     /// Puts `tab` at position `index` in `section`, moving it out of its current one or reordering it.
     func place(_ tab: BrowserTab, in section: TabSection, at index: Int) {
         guard let space = space(of: tab) else { return }
-        withAnimation(.snappy) {
+        withAnimation(Theme.motion) {
             detach(tab, from: space)
             space[keyPath: section.list].insert(tab, at: min(index, space[keyPath: section.list].count))
         }
+        // Pinning remembers the page; unpinning forgets it.
+        tab.pinnedURL = section == .tabs ? nil : tab.pinnedURL ?? tab.url
+    }
+
+    // MARK: Tab actions
+
+    /// "Back to Pinned Page": loads the page the tab was pinned on.
+    func resetToPinned(_ tab: BrowserTab) {
+        if let url = tab.pinnedURL { tab.load(url) }
+    }
+
+    func duplicate(_ tab: BrowserTab) {
+        guard let url = tab.url else { return }
+        insert(BrowserTab(url: url, title: tab.title), after: tab, select: true)
+    }
+
+    /// Closes the other regular tabs of the tab's Space; pins and Essentials stay.
+    func closeOthers(_ tab: BrowserTab) {
+        guard let space = space(of: tab) else { return }
+        space.tabs.filter { $0.id != tab.id }.forEach(close)
+    }
+
+    func closeBelow(_ tab: BrowserTab) {
+        guard let space = space(of: tab), let i = space.tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        space.tabs.suffix(from: i + 1).forEach(close)
+    }
+
+    /// Moves a tab to another Space's regular tabs. Its page reloads there: Spaces don't share logins.
+    func move(_ tab: BrowserTab, to target: Space) {
+        guard let source = space(of: tab), source.id != target.id else { return }
+        withAnimation(Theme.motion) {
+            detach(tab, from: source)
+            if source.selectedTabID == tab.id { source.selectedTabID = source.tabs.first?.id }
+            tab.unload()
+            tab.pinnedURL = nil
+            target.tabs.insert(tab, at: 0)
+        }
+    }
+
+    func toggleMute(_ tab: BrowserTab) {
+        tab.isMuted.toggle()
+        tab.applyMute()
+    }
+
+    // MARK: Library
+
+    /// ⌘Y and friends: the sidebar turns into the Library at that section.
+    func openLibrary(_ section: LibrarySection) {
+        withAnimation(Theme.motion) {
+            isSidebarVisible = true
+            library = section
+        }
+    }
+
+    // MARK: Find
+
+    func showFind() {
+        guard (linkPreview ?? selectedTab)?.isLoaded == true else { return }
+        isFindBarVisible = true
+        findRequest = FindRequest(id: findRequest.id + 1, focus: true)
+    }
+
+    func findNext(backwards: Bool) {
+        guard isFindBarVisible else { return showFind() }
+        findRequest = FindRequest(id: findRequest.id + 1, backwards: backwards)
+    }
+
+    // MARK: Split view
+
+    func splitTab(in space: Space) -> BrowserTab? {
+        guard let id = splitTabIDs[space.id], id != space.selectedTabID else { return nil }
+        return space.allTabs.first { $0.id == id }
+    }
+
+    /// Shows `tab` beside the selected tab; the selected one stays on the left.
+    func openInSplit(_ tab: BrowserTab) {
+        guard let space = space(of: tab) else { return }
+        if space.selectedTabID == tab.id || space.selectedTab == nil {
+            // Pair the tab with a fresh one instead of with itself.
+            let other = space.tabs.first { $0.id != tab.id }
+            guard let other else { return }
+            splitTabIDs[space.id] = other.id
+        } else {
+            splitTabIDs[space.id] = tab.id
+        }
+    }
+
+    func closeSplit() { splitTabIDs[activeSpaceID] = nil }
+
+    /// Swaps the panes: the tab on the right becomes the selected one.
+    func focusSplit() {
+        guard let right = splitTab(in: activeSpace), let left = selectedTab else { return }
+        splitTabIDs[activeSpaceID] = left.id
+        select(right)
     }
 
     private func detach(_ tab: BrowserTab, from space: Space) {
         for other in TabSection.allCases { space[keyPath: other.list].removeAll { $0.id == tab.id } }
-        for folder in space.folders { folder.tabs.removeAll { $0.id == tab.id } }
+        for folder in space.allFolders { folder.tabs.removeAll { $0.id == tab.id } }
     }
 
     // MARK: Folders
 
     /// Appends `tab` to `folder`, out of wherever it was; tabs never cross Spaces this way.
     func place(_ tab: BrowserTab, in folder: TabFolder) {
-        guard let space = space(of: tab), space.folders.contains(where: { $0.id == folder.id }) else { return }
-        withAnimation(.snappy) {
+        guard let space = space(of: tab), space.allFolders.contains(where: { $0.id == folder.id }) else { return }
+        withAnimation(Theme.motion) {
             detach(tab, from: space)
             folder.tabs.append(tab)
             folder.isOpen = true
         }
     }
 
-    /// Creates an empty folder in the active Space and asks for its name.
-    func newFolder() {
-        let folder = TabFolder(name: "New Folder")
-        withAnimation(.snappy) { activeSpace.folders.append(folder) }
+    /// Creates an empty folder (inside `parent` when given) and asks for its name.
+    func newFolder(in parent: TabFolder? = nil) {
+        let folder = TabFolder(name: String(localized: "New Folder"))
+        withAnimation(Theme.motion) {
+            if let parent {
+                parent.folders.append(folder)
+                parent.isOpen = true
+            } else {
+                activeSpace.folders.append(folder)
+            }
+        }
         folderToRename = folder
     }
 
-    /// Deleting a folder keeps its tabs: they return to the top of the pinned rows.
+    /// Deleting a folder keeps its contents: tabs and subfolders move up one level.
     func delete(_ folder: TabFolder) {
-        guard let space = spaces.first(where: { s in s.folders.contains { $0.id == folder.id } }) else { return }
-        withAnimation(.snappy) {
-            space.folders.removeAll { $0.id == folder.id }
-            space.pinnedTabs.insert(contentsOf: folder.tabs, at: 0)
+        guard let space = spaces.first(where: { s in s.allFolders.contains { $0.id == folder.id } }) else { return }
+        withAnimation(Theme.motion) {
+            if let parent = space.parent(of: folder) {
+                parent.folders.removeAll { $0.id == folder.id }
+                parent.folders.append(contentsOf: folder.folders)
+                parent.tabs.insert(contentsOf: folder.tabs, at: 0)
+            } else {
+                space.folders.removeAll { $0.id == folder.id }
+                space.folders.append(contentsOf: folder.folders)
+                space.pinnedTabs.insert(contentsOf: folder.tabs, at: 0)
+            }
         }
+    }
+
+    /// Moves a folder into another one (nil = top level). Refuses to nest a folder inside itself.
+    func move(_ folder: TabFolder, into target: TabFolder?) {
+        guard let space = spaces.first(where: { s in s.allFolders.contains { $0.id == folder.id } }),
+              target.map({ t in !folder.allFolders.contains { $0.id == t.id } }) ?? true,
+              space.parent(of: folder)?.id != target?.id || (target == nil && space.parent(of: folder) != nil)
+        else { return }
+        withAnimation(Theme.motion) {
+            if let parent = space.parent(of: folder) {
+                parent.folders.removeAll { $0.id == folder.id }
+            } else {
+                space.folders.removeAll { $0.id == folder.id }
+            }
+            if let target {
+                target.folders.append(folder)
+                target.isOpen = true
+            } else {
+                space.folders.append(folder)
+            }
+        }
+    }
+
+    func folder(id: String) -> TabFolder? {
+        spaces.lazy.flatMap(\.allFolders).first { "folder:" + $0.id.uuidString == id }
     }
 
     func moveTabs(in section: TabSection, from offsets: IndexSet, to destination: Int) {
@@ -226,7 +419,8 @@ final class BrowserStore {
     }
 
     func tab(for webView: WKWebView) -> BrowserTab? {
-        spaces.lazy.flatMap(\.allTabs).first { $0.webView === webView }
+        if let linkPreview, linkPreview.webView === webView { return linkPreview }
+        return spaces.lazy.flatMap(\.allTabs).first { $0.webView === webView }
     }
 
     /// Resolves a sidebar drag payload (the tab's UUID string).
@@ -242,10 +436,13 @@ final class BrowserStore {
 
     func switchSpace(to space: Space) {
         guard space.id != activeSpaceID else { return }
+        closeLinkPreview()
         let from = spaces.firstIndex { $0.id == activeSpaceID } ?? 0
         let to = spaces.firstIndex { $0.id == space.id } ?? 0
         spaceSwitchEdge = to > from ? .trailing : .leading
-        withAnimation(.snappy(duration: 0.28)) { activeSpaceID = space.id }
+        commandMode = nil
+        landedTabID = space.selectedTab?.id
+        withAnimation(Theme.motion) { activeSpaceID = space.id }
     }
 
     func switchSpace(number: Int) {
@@ -261,7 +458,8 @@ final class BrowserStore {
     func addSpace() {
         // Golden-ratio hue steps keep consecutive Spaces visually distinct.
         let hue = (activeSpace.hue + 0.618).truncatingRemainder(dividingBy: 1)
-        let space = Space(name: "Space \(spaces.count + 1)", hue: hue)
+        let space = Space(name: String(localized: "Space \(spaces.count + 1)"), hue: hue)
+        space.isPrivate = isPrivate
         TrackerBlocker.shared.apply(to: space)
         spaces.append(space)
         switchSpace(to: space)
@@ -274,6 +472,7 @@ final class BrowserStore {
         spaces.remove(at: i)
         recentlyClosed.removeAll { $0.spaceID == space.id }
         let id = space.id
+        SessionCookies.forget(id, dropMirror: true)
         // WebKit refuses to remove a store while any web view still uses it; let SwiftUI drop
         // its last references first, then retry once before giving up loudly.
         Task {
@@ -299,8 +498,9 @@ final class BrowserStore {
         return 30 * 60
     }
 
-    func unloadIdleTabs() async {
-        guard let timeout = Self.unloadAfter else { return }
+    /// Unloads background tabs idle longer than the setting (or `timeout`), keeping media and calls.
+    func unloadIdleTabs(olderThan override: TimeInterval? = nil) async {
+        guard let timeout = override ?? Self.unloadAfter else { return }
         // Background media that stopped no longer needs to stay attached to the window.
         for tab in spaces.flatMap(\.allTabs) where tab.isPlayingMedia && tab.id != selectedTab?.id {
             await tab.refreshMediaState()
@@ -308,6 +508,7 @@ final class BrowserStore {
         let now = Date()
         for space in spaces {
             for tab in space.allTabs where tab.isLoaded && tab.id != selectedTab?.id
+                && tab.id != splitTab(in: activeSpace)?.id && !tab.isPoppedOut && !tab.isCapturing
                 && now.timeIntervalSince(tab.lastActive) > timeout {
                 // Keep anything playing audio/video or using camera/mic.
                 guard let webView = tab.webView,
@@ -323,6 +524,7 @@ final class BrowserStore {
 
     /// Re-snapshots on any observed change (tabs, URLs, titles, Spaces) and writes after a short debounce.
     func save() {
+        guard !isPrivate, persistsSession else { return }
         let snapshot = withObservationTracking { SessionSnapshot(self) } onChange: { [weak self] in
             Task { @MainActor in self?.scheduleSave() }
         }
@@ -338,11 +540,45 @@ final class BrowserStore {
     }
 
     func startIdleUnloading() {
-        Task {
+        // When macOS runs short of memory, free background tabs early instead of letting it swap:
+        // a warning drops tabs idle for 5 minutes, critical drops every background tab.
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler { [weak self, weak source] in
+            let critical = source?.data.contains(.critical) == true
+            _ = MainActor.assumeIsolated {
+                Task { await self?.unloadIdleTabs(olderThan: critical ? 0 : 5 * 60) }
+            }
+        }
+        source.activate()
+        memoryPressure = source
+        // Weak: a private window's store must go away with its window.
+        Task { [weak self] in
             while true {
                 try? await Task.sleep(for: .seconds(60))
+                guard let self else { return }
                 await unloadIdleTabs()
+                archiveOldTabs()
+            }
+        }
+        Task { [weak self] in
+            // Speaker badges: which loaded tabs are playing right now.
+            while true {
+                try? await Task.sleep(for: .seconds(3))
+                guard let self else { return }
+                for tab in spaces.flatMap(\.allTabs) where tab.isLoaded { await tab.refreshMediaState() }
             }
         }
     }
+}
+
+extension BrowserStore {
+    func trackHover(_ tab: BrowserTab, _ inside: Bool) {
+        if inside { hoveredTab = tab } else if hoveredTab === tab { hoveredTab = nil }
+    }
+}
+
+struct FindRequest: Equatable {
+    var id = 0
+    var backwards = false
+    var focus = false
 }

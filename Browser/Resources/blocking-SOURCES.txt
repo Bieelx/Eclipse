@@ -1,0 +1,28 @@
+Eclipse native content filters
+
+Included snapshot: 2026.10.16. Rules are executed by WKContentRuleList, without a filtering proxy or downloaded scripts.
+
+EasyList: The EasyList authors. Source: https://easylist.to/easylist/easylist.txt
+EasyPrivacy: The EasyList authors. Source: https://easylist.to/easylist/easyprivacy.txt
+Filter source repository: https://github.com/easylist/easylist
+Licensing information: https://easylist.to/pages/licence.html
+The GPLv3 license option is used for these distributed filter data files.
+
+WebKit conversion and daily artifacts: bnema/ublock-webkit-filters (GPL-3.0)
+Source code: https://github.com/bnema/ublock-webkit-filters
+Pinned release: https://github.com/bnema/ublock-webkit-filters/releases/tag/v2026.10.16
+Download each JSON and verify checksums.txt from this release before minifying JSON. Array order must remain unchanged.
+Original easylist.json SHA-256: cfb3ff2e6037afdf49607b3d1d0f6716902a3c94601ba65c42ade50d8c27fec9
+Original easyprivacy.json SHA-256: 1ad988e9c2a8f2e5ae92b24083292452113f0e67efaf514dc495cdf3a9b7621a
+
+blocking-ublock.json concatenates, in this order, the same release's peter-lowe, ublock-badware,
+ublock-filters, ublock-privacy, ublock-quick-fixes and ublock-unbreak JSON (19,558 rules), each verified
+against checksums.txt.
+uBlock Origin filter lists (uAssets): Raymond Hill and contributors, GPLv3. https://github.com/uBlockOrigin/uAssets
+Peter Lowe's ad and tracking server list: https://pgl.yoyo.org/adservers/ (see its site for terms).
+Changes by Eclipse: JSON whitespace removed; runtime site exceptions are appended to each list. Cosmetic filtering can be omitted at the user's request.
+The full GPLv3 license is in blocking-LICENSE.txt.
+
+This is not the uBlock Origin extension. Unsupported rules (procedural filters, generic scriptlets) are omitted by the upstream converter.
+blocking-scriptlets.js is Eclipse's own code, bundled (never downloaded): YouTube player-response pruning
+(as uBO's json-prune), Outlook.com startup-data ad shutdown (as uBO's trusted-rpfr) and cosmetic fixes for both, with selectors adapted from uAssets.

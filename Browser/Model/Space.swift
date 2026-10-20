@@ -16,20 +16,31 @@ enum TabSection: CaseIterable {
     }
 }
 
-/// A collapsible group of pinned tabs. Flat: nested Zen folders merge into their top-level one.
+/// A collapsible group of pinned tabs, optionally holding subfolders, with an optional SF Symbol badge.
 @Observable
 final class TabFolder: Identifiable {
     let id: UUID
     var name: String
     var isOpen: Bool
+    /// SF Symbol drawn inside the folder glyph (Zen-style); nil = plain folder.
+    var icon: String?
     var tabs: [BrowserTab]
+    var folders: [TabFolder]
 
-    init(id: UUID = UUID(), name: String, isOpen: Bool = true, tabs: [BrowserTab] = []) {
+    init(id: UUID = UUID(), name: String, isOpen: Bool = true, icon: String? = nil,
+         tabs: [BrowserTab] = [], folders: [TabFolder] = []) {
         self.id = id
         self.name = name
         self.isOpen = isOpen
+        self.icon = icon
         self.tabs = tabs
+        self.folders = folders
     }
+
+    /// Subfolders first, then this folder's own tabs, all the way down.
+    var allTabs: [BrowserTab] { folders.flatMap(\.allTabs) + tabs }
+    /// This folder and every folder inside it.
+    var allFolders: [TabFolder] { [self] + folders.flatMap(\.allFolders) }
 }
 
 /// A Space is a separate profile: its own tabs, pins, accent and website data store.
@@ -62,6 +73,8 @@ final class Space: Identifiable {
 
     /// Optional photo shown in the Space badge; stored by SpaceAvatars, not in the session.
     var avatar: NSImage?
+    /// Lives in a private window: website data is thrown away with it. Set before `configuration` is used.
+    @ObservationIgnored var isPrivate = false
 
     func setAvatar(from url: URL?) {
         if let url { avatar = SpaceAvatars.save(from: url, for: id) } else { SpaceAvatars.remove(id); avatar = nil }
@@ -74,18 +87,26 @@ final class Space: Identifiable {
     /// One persistent data store per Space keeps cookies and logins isolated between Spaces.
     @ObservationIgnored lazy var configuration: WKWebViewConfiguration = {
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: id)
+        configuration.websiteDataStore = isPrivate ? .nonPersistent() : WKWebsiteDataStore(forIdentifier: id)
         configuration.preferences.isElementFullscreenEnabled = true
+        // Private WebKit preference (user-approved exception, 2026-10-13): Safari's native picture in
+        // picture. Guarded so a WebKit that drops it falls back to PopOutPlayer's panel, not a crash.
+        if configuration.preferences.responds(to: NSSelectorFromString("_setAllowsPictureInPictureMediaPlayback:")) {
+            configuration.preferences.setValue(true, forKey: "allowsPictureInPictureMediaPlayback")
+        }
         configuration.preferences.isFraudulentWebsiteWarningEnabled = true
-        // macOS defaults to true: any script could open tabs. Like Safari, popups now need a user click.
-        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        // Pop-up blocking (on by default: like Safari, popups need a user click), autoplay, font size.
+        BrowserSettings.configure(configuration)
         configuration.upgradeKnownHostsToHTTPS = true
         // Popups inherit this: WebKit hands createWebViewWith a copy of the opener's configuration.
         configuration.applicationNameForUserAgent = Self.safariUserAgentSuffix
-        if let ruleList = TrackerBlocker.shared.ruleList, TrackerBlocker.isEnabled {
-            configuration.userContentController.add(ruleList)
-        }
-        configuration.webExtensionController = ExtensionManager.shared.controller
+        TrackerBlocker.shared.install(on: configuration.userContentController)
+        // Extensions stay out of private windows, like Safari's default.
+        if !isPrivate { configuration.webExtensionController = ExtensionManager.shared.controller }
+        WebNotifications.shared.install(on: configuration.userContentController)
+        Passwords.shared.install(on: configuration.userContentController)
+        Passkeys.shared.install(on: configuration.userContentController)
+        ElementZapper.shared.install(on: configuration.userContentController)
         return configuration
     }()
 
@@ -100,7 +121,15 @@ final class Space: Identifiable {
     }()
 
     /// Sidebar order: Essentials, folder contents, loose pins, regular tabs.
-    var allTabs: [BrowserTab] { essentials + folders.flatMap(\.tabs) + pinnedTabs + tabs }
+    var allTabs: [BrowserTab] { essentials + folders.flatMap(\.allTabs) + pinnedTabs + tabs }
+
+    /// Every folder at any depth.
+    var allFolders: [TabFolder] { folders.flatMap(\.allFolders) }
+
+    /// The folder holding `folder`, or nil when it sits at the top of the pinned section.
+    func parent(of folder: TabFolder) -> TabFolder? {
+        allFolders.first { $0.folders.contains { $0.id == folder.id } }
+    }
 
     /// Tabs inside a folder report `.pinned`.
     func section(of tab: BrowserTab) -> TabSection? {
@@ -109,7 +138,7 @@ final class Space: Identifiable {
     }
 
     func folder(of tab: BrowserTab) -> TabFolder? {
-        folders.first { $0.tabs.contains { $0.id == tab.id } }
+        allFolders.first { $0.tabs.contains { $0.id == tab.id } }
     }
 
     var selectedTab: BrowserTab? {

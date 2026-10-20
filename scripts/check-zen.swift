@@ -71,7 +71,7 @@ func urls(_ tabs: [TabState]) -> [String] { tabs.map { $0.url?.absoluteString ??
         let r = try ZenImport.load(profile: profile)
 
         // Mapping.
-        expect(r.summary, ZenImport.Summary(spaces: 3, essentials: 3, pinned: 4, tabs: 3, skipped: 4, folders: 2), "summary")
+        expect(r.summary, ZenImport.Summary(spaces: 3, essentials: 3, pinned: 4, tabs: 3, skipped: 4, folders: 4), "summary")
         let (work, unnamed, legacy) = (r.spaces[0], r.spaces[1], r.spaces[2])
         expect(r.spaces.map(\.name), ["Work", "Zen 2", "Legacy"], "names")
         expect(Set(r.spaces.map(\.id)).count, 3, "fresh ids")
@@ -83,10 +83,13 @@ func urls(_ tabs: [TabState]) -> [String] { tabs.map { $0.url?.absoluteString ??
         expect(work.essentials.map(\.title), ["Global One", "Work Essential", "Global Two"], "essential titles")
         expect(urls(work.pinned), ["https://grouped.example/", "http://renamed.example/"], "work pins")
         expect(work.pinned.map(\.title), ["Grouped", "Renamed"], "pin titles")
-        // Nested folders merge into their top-level one; a folder with a missing parent is top-level.
+        // Nesting is kept (Folder > Nested > Deeper); a folder with a missing parent is top-level.
         expect(work.folders.map(\.name), ["Folder"], "work folders")
         expect(work.folders[0].isOpen, false, "collapsed folder")
-        expect(urls(work.folders[0].tabs), ["https://pin-home.example/", "https://deep.example/"], "folder tabs")
+        expect(urls(work.folders[0].tabs), ["https://pin-home.example/"], "folder tabs")
+        expect(work.folders[0].folders.map(\.name), ["Nested"], "subfolder")
+        expect(work.folders[0].folders[0].folders.map(\.name), ["Deeper"], "sub-subfolder")
+        expect(urls(work.folders[0].folders[0].folders[0].tabs), ["https://deep.example/"], "deep tab")
         expect(unnamed.folders.map(\.name), ["Folder"], "unnamed folder")
         expect(unnamed.folders[0].isOpen, true, "open folder")
         expect(unnamed.folders[0].tabs.count, 0, "empty folder")
@@ -98,7 +101,8 @@ func urls(_ tabs: [TabState]) -> [String] { tabs.map { $0.url?.absoluteString ??
         expect(urls(unnamed.tabs), ["https://home-tab.example/"], "second space tabs")
         expect(urls(legacy.essentials), urls(unnamed.essentials), "copied essentials")
         expect(legacy.tabs.count, 0, "legacy tabs")
-        let ids = r.spaces.flatMap { $0.essentials + $0.folders.flatMap(\.tabs) + $0.pinned + $0.tabs }.map(\.id)
+        func folderTabs(_ f: [FolderState]) -> [TabState] { f.flatMap { $0.tabs + folderTabs($0.folders) } }
+        let ids = r.spaces.flatMap { $0.essentials + folderTabs($0.folders) + $0.pinned + $0.tabs }.map(\.id)
         expect(Set(ids).count, ids.count, "unique tab ids")
 
         // Sessionstore fallback shape: Zen data nested in windows[0].

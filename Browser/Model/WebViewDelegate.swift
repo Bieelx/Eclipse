@@ -20,17 +20,19 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard let store else { return nil }
+        if LinkPreviewGesture.previewNavigation(navigationAction, in: webView) { return nil }
         if let url = navigationAction.request.url, Self.isExternal(url) {
             openExternally(url, from: webView, userClicked: navigationAction.navigationType == .linkActivated)
             return nil
         }
         // Popups stay tabs, built on WebKit's copy of the opener's configuration (same Space, same user agent).
-        let popup = WKWebView(frame: .zero, configuration: configuration)
+        let popup = LinkPreviewWebView(frame: .zero, configuration: configuration)
         let tab = BrowserTab(url: navigationAction.request.url)
         let opener = store.tab(for: webView)
         tab.openerID = opener?.id
         tab.attach(popup, delegate: self)
-        store.insert(tab, after: opener, select: true)
+        // A target="_blank" link opened with Cmd or the middle button stays in the background too.
+        store.insert(tab, after: opener, select: !Self.wantsBackgroundTab(navigationAction))
         return popup
     }
 
@@ -80,12 +82,19 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         SitePermissions.shared.permission(for: type, host: origin.host.lowercased())
     }
 
+    /// Location: WebKit asks the user itself, per site (macOS 27 lets the app take part; older ones prompt anyway).
+    @available(macOS 27.0, *)
+    func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin,
+                 initiatedBy frame: WKFrameInfo) async -> WKPermissionDecision {
+        webView.window == nil ? .deny : .prompt
+    }
+
     /// Titled with the frame's origin, not its URL: an about:blank or data: frame can't pose as its parent.
     private func alert(_ message: String, host: String, buttons: [String]) -> NSAlert {
         let alert = NSAlert()
-        alert.messageText = host.isEmpty ? "This page says" : host
+        alert.messageText = host.isEmpty ? String(localized: "This page says") : host
         alert.informativeText = message
-        buttons.forEach { alert.addButton(withTitle: $0) }
+        buttons.forEach { alert.addButton(withTitle: NSLocalizedString($0, comment: "JavaScript dialog button")) }
         return alert
     }
 
@@ -126,10 +135,10 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         guard let window = webView.window, window.attachedSheet == nil else { return }
         let name = app.deletingPathExtension().lastPathComponent
         let alert = NSAlert()
-        alert.messageText = "Open in \(name)?"
-        alert.informativeText = "\(webView.url?.host() ?? "This page") wants to open \(name)."
-        alert.addButton(withTitle: "Open")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = String(localized: "Open in \(name)?")
+        alert.informativeText = String(localized: "\(webView.url?.host() ?? String(localized: "This page")) wants to open \(name).")
+        alert.addButton(withTitle: String(localized: "Open"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         Task {
             if await alert.beginSheetModal(for: window) == .alertFirstButtonReturn { NSWorkspace.shared.open(url) }
         }
@@ -137,12 +146,34 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     // MARK: WKNavigationDelegate
 
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+        await TrackerBlocker.shared.prepare()
+        // Includes popups and extension-created configurations; never removes other blockers.
+        TrackerBlocker.shared.install(on: webView.configuration.userContentController)
+        // JavaScript follows the destination site's choice (Settings › Websites, or the lock popover).
+        if navigationAction.targetFrame?.isMainFrame != false {
+            preferences.allowsContentJavaScript = SitePermissions.shared.allowsJavaScript(SitePermissions.host(of: navigationAction.request.url))
+        }
+        return (await policy(for: navigationAction, in: webView), preferences)
+    }
+
+    private func policy(for navigationAction: WKNavigationAction, in webView: WKWebView) async -> WKNavigationActionPolicy {
         if let url = navigationAction.request.url, Self.isExternal(url) {
             openExternally(url, from: webView, userClicked: navigationAction.navigationType == .linkActivated)
             return .cancel
         }
         if navigationAction.shouldPerformDownload { return .download }
+        if LinkPreviewGesture.previewNavigation(navigationAction, in: webView) { return .cancel }
+
+        // Clicked links drop ad/analytics tags (utm_*, fbclid, gclid…). Only clicks: a server that
+        // redirects back with its tags must not loop.
+        if BrowserSettings.cleanLinks, navigationAction.navigationType == .linkActivated,
+           navigationAction.targetFrame?.isMainFrame == true,
+           let url = navigationAction.request.url, let clean = AddressInput.cleaned(url) {
+            webView.load(URLRequest(url: clean))
+            return .cancel
+        }
 
         if let url = navigationAction.request.url,
            Self.isHTTPSOnly,
@@ -162,15 +193,18 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             }
         }
 
-        // Cmd-click or middle-click opens a background tab. On macOS WebKit reports
-        // NSEvent button numbers here (middle = 2), unlike the iOS button mask.
-        let wantsNewTab = navigationAction.modifierFlags.contains(.command) || navigationAction.buttonNumber == 2
-        if wantsNewTab, navigationAction.navigationType == .linkActivated,
+        if Self.wantsBackgroundTab(navigationAction), navigationAction.navigationType == .linkActivated,
            let url = navigationAction.request.url, ["http", "https"].contains(url.scheme?.lowercased()), let store {
             store.insert(BrowserTab(url: url), after: store.tab(for: webView), select: false)
             return .cancel
         }
         return .allow
+    }
+
+    /// Cmd-click or middle-click. WebKit has reported the middle button both as the NSEvent number (2)
+    /// and, on macOS 27, as the button mask (4); 2 in the mask is the right button, which never follows links.
+    static func wantsBackgroundTab(_ action: WKNavigationAction) -> Bool {
+        action.modifierFlags.contains(.command) || action.buttonNumber == 2 || action.buttonNumber == 4
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
@@ -189,6 +223,7 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     // a same-document navigation changed host without a commit.
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         SitePermissions.shared.applyZoom(to: webView)
+        ElementZapper.shared.applyBackground(to: webView)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -196,8 +231,11 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             upgradedHosts.removeValue(forKey: host)
         }
         SitePermissions.shared.applyZoom(to: webView)
-        guard let store else { return }
-        Task { await Favicons.refresh(webView, in: store) }
+        guard let store, let tab = store.tab(for: webView) else { return }
+        if tab.isMuted { tab.applyMute() }
+        Translator.shared.pageChanged(tab)
+        // Private windows keep no icons on disk.
+        if !store.isPrivate { Task { await Favicons.refresh(webView, in: store) } }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
@@ -230,10 +268,10 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
 
         guard let window = webView.window, window.attachedSheet == nil else { return }
         let alert = NSAlert()
-        alert.messageText = "Secure Connection Not Available"
-        alert.informativeText = "The site “\(host)” does not support HTTPS. Loading this site over HTTP may expose your information to attackers."
-        alert.addButton(withTitle: "Continue to HTTP site")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = String(localized: "Secure Connection Not Available")
+        alert.informativeText = String(localized: "The site “\(host)” does not support HTTPS. Loading this site over HTTP may expose your information to attackers.")
+        alert.addButton(withTitle: String(localized: "Continue to HTTP site"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         Task { @MainActor in
             let response = await alert.beginSheetModal(for: window)
             if response == .alertFirstButtonReturn {
@@ -256,7 +294,7 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     }
 }
 
-enum DownloadState { case running, finished, failed }
+enum DownloadState { case running, paused, finished, failed, cancelled }
 
 @Observable
 final class DownloadItem: Identifiable {
@@ -264,12 +302,30 @@ final class DownloadItem: Identifiable {
     let filename: String
     let destination: URL
     var state = DownloadState.running
-    /// Nil while the total size is unknown.
-    var fraction: Double?
+    /// Bytes written so far, and the expected size (nil while the server hasn't said).
+    var received: Int64 = 0
+    var total: Int64?
+    /// Smoothed bytes per second while running.
+    var speed: Double = 0
+    /// What WebKit needs to continue a paused (or dropped) download.
+    @ObservationIgnored var resumeData: Data?
 
     init(filename: String, destination: URL) {
         self.filename = filename
         self.destination = destination
+    }
+
+    /// Nil while the total size is unknown.
+    var fraction: Double? {
+        if state == .finished { return 1 }
+        guard let total, total > 0 else { return nil }
+        return min(1, Double(received) / Double(total))
+    }
+
+    /// Nil until there is a size and a measured speed to estimate from.
+    var secondsRemaining: Double? {
+        guard state == .running, let total, speed > 1 else { return nil }
+        return max(0, Double(total - received)) / speed
     }
 }
 
@@ -277,12 +333,16 @@ final class DownloadItem: Identifiable {
 @Observable
 final class Downloads: NSObject, WKDownloadDelegate {
     static let shared = Downloads()
-    static let limit = 20
+    static let limit = 100
+    /// Any live web view: WebKit resumes downloads through one.
+    @ObservationIgnored weak var resumer: WKWebView?
 
     private(set) var items: [DownloadItem] = []
     var hasActive: Bool { items.contains { $0.state == .running } }
 
-    @ObservationIgnored private var active: [ObjectIdentifier: (item: DownloadItem, observation: NSKeyValueObservation)] = [:]
+    @ObservationIgnored private var active: [ObjectIdentifier: (item: DownloadItem, download: WKDownload)] = [:]
+    /// Samples every running download's progress twice a second (cheaper than KVO on every chunk).
+    @ObservationIgnored private var ticker: Timer?
     /// Paths handed to downloads still in flight, so two same-named files can't pick the same one.
     @ObservationIgnored private var reserved: Set<String> = []
 
@@ -306,7 +366,7 @@ final class Downloads: NSObject, WKDownloadDelegate {
             guard modalResponse == .OK, let chosen = panel.url else { return nil }
             destinationURL = chosen
         } else {
-            let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+            let folder = BrowserSettings.downloadFolder
             var url = folder.appending(path: Self.safeFilename(suggestedFilename))
             let base = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
             var n = 1
@@ -319,12 +379,9 @@ final class Downloads: NSObject, WKDownloadDelegate {
         reserved.insert(destinationURL.path)
 
         let item = DownloadItem(filename: destinationURL.lastPathComponent, destination: destinationURL)
-        let observation = Self.observe(download.progress) { [weak item] fraction in
-            Task { @MainActor in
-                if let item, item.state == .running, item.fraction != fraction { item.fraction = fraction }
-            }
-        }
-        active[ObjectIdentifier(download)] = (item, observation)
+        if let webView = download.webView { resumer = webView }
+        active[ObjectIdentifier(download)] = (item, download)
+        startTicker()
         items.insert(item, at: 0)
         // Forget the oldest settled entries past the limit; running ones always stay.
         let settled = items.filter { $0.state != .running }.dropFirst(Self.limit).map(\.id)
@@ -341,8 +398,33 @@ final class Downloads: NSObject, WKDownloadDelegate {
     }
 
     func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
+        // A dropped connection keeps its progress: Resume continues where it stopped.
+        if let item = active[ObjectIdentifier(download)]?.item { item.resumeData = resumeData }
         settle(download, as: .failed)
     }
+
+    func pause(_ item: DownloadItem) {
+        guard let (key, entry) = active.first(where: { $0.value.item === item }) else { return }
+        resumer = resumer ?? entry.download.webView
+        settle(key, as: .paused)
+        entry.download.cancel { data in
+            Task { @MainActor in item.resumeData = data }
+        }
+    }
+
+    func resume(_ item: DownloadItem) {
+        guard let data = item.resumeData, let webView = resumer else { return }
+        item.resumeData = nil
+        item.state = .running
+        reserved.insert(item.destination.path)
+        webView.resumeDownload(fromResumeData: data) { download in
+            download.delegate = self
+            self.active[ObjectIdentifier(download)] = (item, download)
+            self.startTicker()
+        }
+    }
+
+    var canResume: Bool { resumer != nil }
 
     /// One plain file name inside ~/Downloads: no path separators, no hidden or ".." names.
     static func safeFilename(_ suggested: String) -> String {
@@ -357,7 +439,7 @@ final class Downloads: NSObject, WKDownloadDelegate {
         var file = file
         guard (try? file.resourceValues(forKeys: [.quarantinePropertiesKey]))?.quarantineProperties == nil else { return }
         var properties: [String: Any] = [kLSQuarantineTypeKey as String: kLSQuarantineTypeWebDownload as String,
-                                         kLSQuarantineAgentNameKey as String: "Browser"]
+                                         kLSQuarantineAgentNameKey as String: "Eclipse"]
         properties[kLSQuarantineDataURLKey as String] = source
         properties[kLSQuarantineOriginURLKey as String] = page
         var values = URLResourceValues()
@@ -370,19 +452,54 @@ final class Downloads: NSObject, WKDownloadDelegate {
         items.removeAll { $0.state != .running }
     }
 
-    /// Nonisolated so the KVO callback carries no main-actor assumption: progress may change on any thread.
-    /// Reports whole percents only (nil while the size is unknown) to keep UI updates rare.
-    nonisolated private static func observe(_ progress: Progress,
-                                            _ update: @escaping @Sendable (Double?) -> Void) -> NSKeyValueObservation {
-        progress.observe(\.fractionCompleted, options: [.initial]) { progress, _ in
-            update(progress.totalUnitCount > 0 ? (progress.fractionCompleted * 100).rounded() / 100 : nil)
+    /// Stops the transfer and deletes the partial file (its path was reserved for it, nothing else lives there).
+    func cancel(_ item: DownloadItem) {
+        guard let (key, entry) = active.first(where: { $0.value.item === item }) else {
+            // Paused: nothing in flight, just drop the partial file.
+            guard item.state == .paused else { return }
+            item.state = .cancelled
+            item.resumeData = nil
+            try? FileManager.default.removeItem(at: item.destination)
+            return
+        }
+        settle(key, as: .cancelled)
+        entry.download.cancel { _ in
+            Task { @MainActor in try? FileManager.default.removeItem(at: item.destination) }
         }
     }
 
+    private static let tick = 0.5
+
+    private func startTicker() {
+        guard ticker == nil else { return }
+        ticker = Timer.scheduledTimer(withTimeInterval: Self.tick, repeats: true) { _ in
+            MainActor.assumeIsolated { Downloads.shared.sample() }
+        }
+    }
+
+    private func sample() {
+        for (item, download) in active.values {
+            let progress = download.progress
+            let received = max(0, progress.completedUnitCount)
+            let rate = Double(received - item.received) / Self.tick
+            // Exponential smoothing so the speed (and time left) doesn't jump with every chunk.
+            item.speed = item.speed == 0 ? rate : item.speed * 0.8 + rate * 0.2
+            item.received = received
+            item.total = progress.totalUnitCount > 0 ? progress.totalUnitCount : nil
+        }
+        if active.isEmpty { ticker?.invalidate(); ticker = nil }
+    }
+
     private func settle(_ download: WKDownload, as state: DownloadState) {
-        guard let (item, _) = active.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        settle(ObjectIdentifier(download), as: state)
+    }
+
+    private func settle(_ key: ObjectIdentifier, as state: DownloadState) {
+        guard let (item, download) = active.removeValue(forKey: key) else { return }
         reserved.remove(item.destination.path)
+        item.received = max(item.received, download.progress.completedUnitCount)
+        item.speed = 0
+        if state == .finished { item.total = item.received }
         item.state = state
-        if state == .finished { item.fraction = 1 }
     }
 }

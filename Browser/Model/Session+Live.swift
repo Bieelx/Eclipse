@@ -1,12 +1,13 @@
 // Bridges the pure session structs to the live, observable model.
 
 extension TabState {
-    init(_ tab: BrowserTab) { self.init(id: tab.id, url: tab.url, title: tab.title) }
+    init(_ tab: BrowserTab) { self.init(id: tab.id, url: tab.url, title: tab.title, pinnedURL: tab.pinnedURL) }
 }
 
 extension FolderState {
     init(_ folder: TabFolder) {
-        self.init(id: folder.id, name: folder.name, isOpen: folder.isOpen, tabs: folder.tabs.map(TabState.init))
+        self.init(id: folder.id, name: folder.name, isOpen: folder.isOpen, icon: folder.icon,
+                  tabs: folder.tabs.map(TabState.init), folders: folder.folders.map(FolderState.init))
     }
 }
 
@@ -27,21 +28,27 @@ extension SessionSnapshot {
 }
 
 extension BrowserTab {
-    convenience init(state: TabState) { self.init(id: state.id, url: state.url, title: state.title) }
+    convenience init(state: TabState) { self.init(id: state.id, url: state.url, title: state.title, pinnedURL: state.pinnedURL) }
+
+    /// Pinned tabs saved before pinned URLs existed keep the page they were on.
+    convenience init(pinned state: TabState) {
+        self.init(id: state.id, url: state.url, title: state.title, pinnedURL: state.pinnedURL ?? state.url)
+    }
 }
 
 extension TabFolder {
     convenience init(state: FolderState) {
-        self.init(id: state.id, name: state.name, isOpen: state.isOpen, tabs: state.tabs.map(BrowserTab.init(state:)))
+        self.init(id: state.id, name: state.name, isOpen: state.isOpen, icon: state.icon,
+                  tabs: state.tabs.map(BrowserTab.init(pinned:)), folders: state.folders.map(TabFolder.init(state:)))
     }
 }
 
 extension Space {
     convenience init(state: SpaceState) {
         self.init(id: state.id, name: state.name, hue: state.hue, color: state.color,
-                  essentials: state.essentials.map(BrowserTab.init(state:)),
+                  essentials: state.essentials.map(BrowserTab.init(pinned:)),
                   folders: state.folders.map(TabFolder.init(state:)),
-                  pinnedTabs: state.pinned.map(BrowserTab.init(state:)),
+                  pinnedTabs: state.pinned.map(BrowserTab.init(pinned:)),
                   tabs: state.tabs.map(BrowserTab.init(state:)), selectedTabID: state.selectedTabID)
     }
 }

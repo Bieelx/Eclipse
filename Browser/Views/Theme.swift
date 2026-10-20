@@ -2,13 +2,23 @@ import SwiftUI
 
 /// Shared measurements and the Space-tinted palette. One place to tune the look.
 enum Theme {
-    /// Gap between the content panel and the window edges; also the sidebar's side margin.
+    /// Short, critically damped motion shared by navigation and layout changes.
+    static var motion: Animation? {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .spring(duration: 0.28, bounce: 0)
+    }
+    static let fade = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.18)
+    static let previewReveal = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.25)
+
+    /// Sidebar side margin and content leading inset in focus mode.
     static let windowInset: CGFloat = 8
     static let panelRadius: CGFloat = 18
     static let rowHeight: CGFloat = 34
-    static let rowRadius: CGFloat = 12
-    static let controlSize: CGFloat = 30
+    static let rowRadius: CGFloat = 10
+    static let controlSize: CGFloat = 34
     static let floatingMargin: CGFloat = 12
+    /// NSTableView keeps ~this much padding at each row edge that SwiftUI can't remove; offset it so
+    /// tab rows line up with the Essentials tiles and the bottom bar.
+    static let listInsetCompensation: CGFloat = 6
 
     /// The content panel follows the window's corner curve (inset-aware), never a guessed radius.
     /// At the default roundness and above the panel follows the window's own corner curve; below
@@ -17,6 +27,12 @@ enum Theme {
         let radius = panelRadius * roundness
         return ConcentricRectangle(corners: roundness >= 1 ? .concentric(minimum: .fixed(radius)) : .fixed(radius),
                                    isUniform: true)
+    }
+
+    /// Material under the sidebar and window chrome. Liquid lets the desktop through like the
+    /// references; Frosted is the opaque, quieter option.
+    static func backdropMaterial(_ material: SidebarMaterial) -> Material {
+        material == .liquid ? .ultraThinMaterial : .thickMaterial
     }
 
     /// Window backdrop tint from the "transparency" preference (0 = solid tint, 1 = mostly desktop).
@@ -199,10 +215,17 @@ struct SpaceTheme {
     }
 }
 
+enum SidebarMaterial: String, CaseIterable, Identifiable {
+    case liquid, frosted
+    var id: String { rawValue }
+    var title: LocalizedStringKey { self == .liquid ? "Liquid Glass" : "Frosted Glass" }
+}
+
 /// User-tunable look, edited in Settings › Appearance and read by every view through the environment.
 enum AppearanceKey {
     static let roundness = "appearance.roundness"       // 0.5…1.6, multiplies corner radii; default 1
-    static let transparency = "appearance.transparency" // 0…1; default 0.5
+    static let transparency = "appearance.transparency" // 0…1; default 0.5 (1 = clearest glass)
+    static let material = "appearance.material"         // SidebarMaterial raw value; default liquid
 }
 
 extension EnvironmentValues {
@@ -214,7 +237,7 @@ final class PassthroughView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-/// Selected / hovered row: a lifted translucent plate with a hairline highlight, like light on glass.
+/// Content selection is quieter than the glass navigation controls above and below it.
 struct RowPlate: View {
     let selected: Bool
     let hovering: Bool
@@ -226,37 +249,78 @@ struct RowPlate: View {
         let dark = scheme == .dark
         let radius = radius ?? Theme.rowRadius * roundness
         RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .fill(.white.opacity(selected ? (dark ? 0.16 : 0.55) : hovering ? (dark ? 0.07 : 0.25) : 0))
+            .fill(.white.opacity(selected ? (dark ? 0.14 : 0.50) : hovering ? (dark ? 0.07 : 0.25) : 0))
             .overlay {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(.white.opacity(selected ? (dark ? 0.22 : 0.7) : 0), lineWidth: 0.75)
+                    .strokeBorder(.white.opacity(selected ? (dark ? 0.12 : 0.48) : 0), lineWidth: 0.75)
             }
-            .shadow(color: .black.opacity(selected ? 0.12 : 0), radius: 3, y: 1)
             .animation(.easeOut(duration: 0.15), value: hovering)
-            .animation(.snappy(duration: 0.2), value: selected)
+            .animation(Theme.motion, value: selected)
     }
 }
 
 /// Round Liquid Glass control used in the sidebar's top and bottom bars.
+extension View {
+    /// The one hover every round sidebar control shares: the symbol brightens to full white with a
+    /// faint glow and grows a touch. Controls may add a small motion of their own on top.
+    func controlHover(_ hovering: Bool, base: Color = .primary) -> some View {
+        modifier(ControlHover(hovering: hovering, base: base))
+    }
+}
+
+private struct ControlHover: ViewModifier {
+    let hovering: Bool
+    let base: Color
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        // Opacity, not a colour swap: a new colour counts as new content for `.symbolEffect(.replace)`,
+        // which fades the symbol out and back in. Primary is already white in the dark.
+        content
+            .foregroundStyle(base)
+            .opacity(hovering ? 1 : 0.8)
+            .shadow(color: .white.opacity(hovering && scheme == .dark ? 0.45 : 0), radius: 3)
+            .scaleEffect(hovering ? 1.08 : 1)
+            .animation(.spring(duration: 0.45, bounce: 0.2), value: hovering)
+    }
+}
+
+/// A symbol in a round control's label, with the shared hover.
+struct HoverSymbol: View {
+    let symbol: String
+    let size: CGFloat
+    var tint: Color? = nil
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Image(systemName: symbol)
+            .contentTransition(.symbolEffect(.replace))
+            .controlHover(hovering && isEnabled, base: tint ?? .primary)
+            .opacity(isEnabled ? 1 : 0.4)
+            .frame(width: size, height: size)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+    }
+}
+
 struct GlassCircleButton: View {
     let symbol: String
     let label: String
     var tint: Color? = nil
+    var size = Theme.controlSize
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(tint ?? .primary)
-                .opacity(isEnabled ? 0.9 : 0.35)
-                .frame(width: Theme.controlSize, height: Theme.controlSize)
+            HoverSymbol(symbol: symbol, size: size, tint: tint)
+                .font(.system(size: size * 0.41, weight: .medium))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(isEnabled), in: .circle)
-        .help(label)
-        .accessibilityLabel(label)
+        .help(LocalizedStringKey(label))
+        .accessibilityLabel(LocalizedStringKey(label))
     }
 }

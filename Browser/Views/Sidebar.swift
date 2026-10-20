@@ -2,17 +2,28 @@ import SwiftUI
 
 struct Sidebar: View {
     @Environment(BrowserStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// True when shown over the page in focus mode, inside its own rounded panel.
     var floating = false
 
     var body: some View {
         let margin = floating ? Theme.floatingMargin : Theme.windowInset
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             TopBar(floating: floating, margin: margin)
-            CommandField(floating: false)
-            SpacePager()
+            if let section = store.library {
+                LibrarySidebar(section: section)
+                    .transition(reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    CommandField(floating: false)
+                    SpacePager()
+                    MiniPlayer()
+                }
+                .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+            }
             BottomBar()
         }
+        .animation(reduceMotion ? Theme.fade : Theme.motion, value: store.library == nil)
         .padding(.leading, margin)
         .padding(.trailing, floating ? margin : 2)
         .padding(.top, floating ? Theme.floatingMargin : 0)
@@ -46,21 +57,13 @@ struct SidebarMenu: View {
         Button("New Space") { store.addSpace() }
         Divider()
         Button("Import from Zen…") { store.importFromZen() }
-        Button("Settings…") { SidebarActions.openSettings() }
+        Button("Settings…") { store.library = .settings }
         Divider()
-        Button("Hide Sidebar") { withAnimation(.snappy(duration: 0.3)) { store.isSidebarVisible = false } }
+        Button("Hide Sidebar") { withAnimation(Theme.motion) { store.isSidebarVisible = false } }
     }
 }
 
 enum SidebarActions {
-    /// SwiftUI's openSettings action, captured by BrowserWindow so AppKit menus can use it too.
-    static var openSettingsAction: OpenSettingsAction?
-
-    static func openSettings() {
-        openSettingsAction?()
-        NSApp.activate()
-    }
-
     /// Honors System Settings › Desktop & Dock › "Double-click a window's title bar to".
     static func titleBarDoubleClick() {
         guard let window = NSApp.keyWindow else { return }
@@ -76,7 +79,7 @@ enum SidebarActions {
         let menu = NSMenu()
         func add(_ title: String, _ handler: @escaping () -> Void) {
             let action = MenuAction(handler)
-            let item = NSMenuItem(title: title, action: #selector(MenuAction.run), keyEquivalent: "")
+            let item = NSMenuItem(title: NSLocalizedString(title, comment: "Sidebar menu"), action: #selector(MenuAction.run), keyEquivalent: "")
             item.target = action
             item.representedObject = action // NSMenuItem.target is weak
             menu.addItem(item)
@@ -86,9 +89,9 @@ enum SidebarActions {
         add("New Space") { store.addSpace() }
         menu.addItem(.separator())
         add("Import from Zen…") { store.importFromZen() }
-        add("Settings…") { openSettings() }
+        add("Settings…") { store.library = .settings }
         menu.addItem(.separator())
-        add("Hide Sidebar") { withAnimation(.snappy(duration: 0.3)) { store.isSidebarVisible = false } }
+        add("Hide Sidebar") { withAnimation(Theme.motion) { store.isSidebarVisible = false } }
         return menu
     }
 }
@@ -124,7 +127,7 @@ struct WindowDragMonitor: NSViewRepresentable {
 
         init(store: BrowserStore) {
             self.store = store
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
                 self?.handle(event) ?? event
             }
         }
@@ -135,6 +138,15 @@ struct WindowDragMonitor: NSViewRepresentable {
         }
 
         private func handle(_ event: NSEvent) -> NSEvent? {
+            // Middle-click on a tab closes it, like other browsers.
+            if event.type == .otherMouseDown {
+                guard event.buttonNumber == 2, let store, let tab = store.hoveredTab, let view,
+                      event.window === view.window,
+                      view.bounds.contains(view.convert(event.locationInWindow, from: nil)) else { return event }
+                store.hoveredTab = nil // the row may vanish without an exit hover
+                store.close(tab)
+                return nil
+            }
             guard let view, let window = view.window, event.window === window,
                   view.bounds.contains(view.convert(event.locationInWindow, from: nil)),
                   let hit = window.contentView?.superview?.hitTest(event.locationInWindow) else { return event }
@@ -161,35 +173,31 @@ struct SpacePager: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Live finger travel while swiping; 0 at rest.
     @State private var drag: CGFloat = 0
-    /// True from the first swipe event (or a programmatic switch) until the pages settle.
+    /// Only a live swipe blocks row clicks; settling never locks navigation.
     @State private var moving = false
     @State private var width: CGFloat = 260
     private let gap: CGFloat = 24
 
     // Every Space's tab list stays alive, laid out side by side by index. A swipe only changes an
-    // offset, so nothing is built or torn down mid-gesture; at rest the inactive pages are hidden
-    // and ignore clicks.
+    // offset, so nothing is built or torn down mid-gesture. Inactive pages stay outside the
+    // clipped viewport and never receive clicks or accessibility focus.
     var body: some View {
         let active = activeIndex
         ZStack(alignment: .top) {
             ForEach(Array(store.spaces.enumerated()), id: \.element.id) { index, space in
                 let isActive = index == active
                 SpaceTabs(space: space)
-                    .offset(x: CGFloat(index - active) * (width + gap) + drag)
-                    .opacity(isActive || moving ? 1 : 0)
+                    .offset(x: reduceMotion ? 0 : CGFloat(index - active) * (width + gap) + drag)
+                    .opacity(reduceMotion ? (isActive ? 1 : 0) : 1)
+                    .accessibilityHidden(!isActive)
                     .allowsHitTesting(isActive && !moving)
                     .zIndex(isActive ? 1 : 0)
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        .clipped()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(SpaceSwipe(begin: begin, change: change, end: end))
-        .onChange(of: store.activeSpaceID) {
-            // Keyboard, dots or menu: let the pages slide with the store's animation, then rest.
-            guard !moving else { return }
-            moving = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { if drag == 0 { moving = false } }
-        }
     }
 
     private var activeIndex: Int { store.spaces.firstIndex { $0.id == store.activeSpaceID } ?? 0 }
@@ -223,14 +231,12 @@ struct SpacePager: View {
         let step = drag < 0 ? 1 : -1 // fingers moved left: next Space
         let projected = drag + velocity * 0.15
         let target = abs(projected) > width * 0.3 && projected.sign == drag.sign ? neighbor(step) : nil
-        let settle: Animation = reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.34, bounce: 0.08)
-        withAnimation(settle) {
+        withAnimation(Theme.motion) {
+            moving = false
             drag = 0
             // Switching index and zeroing the drag together keeps every page's on-screen position
             // continuous, so the spring starts exactly where the fingers left off.
             if let target { store.activeSpaceID = target.id }
-        } completion: {
-            if drag == 0 { moving = false }
         }
     }
 }
@@ -347,38 +353,92 @@ struct SpaceSwipe: NSViewRepresentable {
     }
 }
 
-/// Traffic-light row: sidebar toggle on the left, navigation on the right, all round glass.
+/// Stable navigation geometry: history shares one glass capsule; reload remains independent.
 struct TopBar: View {
     @Environment(BrowserStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var glass
+    @State private var width: CGFloat = 0
     let floating: Bool
     let margin: CGFloat
 
     var body: some View {
-        let tab = store.selectedTab
-        let docked = store.isSidebarVisible
         let lights = store.windowControls
-        HStack(spacing: 8) {
-            // Docked, the row shares the title area with the traffic lights and centres on them.
-            if !floating { Color.clear.frame(width: max(0, lights.maxX + 12 - margin)) }
-            GlassCircleButton(symbol: "sidebar.left", label: docked ? "Hide Sidebar" : "Keep Sidebar Open") {
-                withAnimation(.snappy(duration: 0.3)) { store.isSidebarVisible.toggle() }
+        // Docked, the row shares the title area with the traffic lights and starts after them.
+        let leading = floating || lights == .zero ? 0 : max(0, lights.maxX + 12 - margin)
+        // Both history buttons always occupy the same slot, including when disabled.
+        let layout = [(Theme.controlSize, true), (Theme.controlSize, false), (28, false)].first { size, toggle in
+            let count = CGFloat((toggle ? 1 : 0) + 3)
+            return width == 0 || leading + count * size + (count - 1) * 6 <= width
+        } ?? (28, false)
+        // Stable glass identities preserve the control surfaces when the sidebar resizes.
+        GlassEffectContainer(spacing: 6) {
+            row(size: layout.0, toggle: layout.1, leading: leading)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .frame(height: Theme.controlSize)
+        // Centred on the traffic lights without extra space below, so the address pill sits close.
+        .padding(.top, floating ? 0 : lights == .zero ? Theme.windowInset : max(0, lights.midY - Theme.controlSize / 2))
+        // Width changes (resizing, the library opening) reach `layout` outside any transaction, so
+        // the layout itself is animated too: buttons step aside or resize instead of snapping.
+        .animation(reduceMotion ? nil : Theme.motion,
+                   value: [leading, layout.0, layout.1 ? 1 : 0,
+                           store.selectedTab?.canGoBack == true ? 1 : 0, store.selectedTab?.canGoForward == true ? 1 : 0])
+    }
+
+    private func row(size: CGFloat, toggle: Bool, leading: CGFloat) -> some View {
+        let tab = store.selectedTab
+        let loading = tab?.isLoading == true
+        return HStack(spacing: 0) {
+            if toggle {
+                GlassCircleButton(symbol: "sidebar.left", label: store.isSidebarVisible ? "Hide Sidebar" : "Keep Sidebar Open",
+                                  size: size) {
+                    withAnimation(Theme.motion) { store.isSidebarVisible.toggle() }
+                }
+                .glassEffectID("sidebar", in: glass)
+                .transition(.opacity)
             }
-            Spacer(minLength: 0)
-            GlassCircleButton(symbol: "chevron.left", label: "Back") { tab?.webView?.goBack() }
-                .disabled(tab?.canGoBack != true)
-            if tab?.canGoForward == true {
-                GlassCircleButton(symbol: "chevron.right", label: "Forward") { tab?.webView?.goForward() }
-                    .transition(.scale.combined(with: .opacity))
-            }
-            if tab?.isLoading == true {
-                GlassCircleButton(symbol: "xmark", label: "Stop") { tab?.webView?.stopLoading() }
-            } else {
-                GlassCircleButton(symbol: "arrow.clockwise", label: "Reload") { tab?.webView?.reload() }
-                    .disabled(tab?.isLoaded != true)
+            Spacer(minLength: toggle ? 6 : 0)
+            HStack(spacing: 6) {
+                let back = tab?.canGoBack == true
+                let forward = tab?.canGoForward == true
+                // History appears only when there is somewhere to go; each arrow joins the capsule
+                // as its direction becomes available.
+                if back || forward {
+                    HStack(spacing: 0) {
+                        if back {
+                            Button { tab?.webView?.goBack() } label: {
+                                HoverSymbol(symbol: "chevron.left", size: size)
+                            }
+                            .help("Back")
+                            .accessibilityLabel("Back")
+                            .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                        }
+                        if forward {
+                            Button { tab?.webView?.goForward() } label: {
+                                HoverSymbol(symbol: "chevron.right", size: size)
+                            }
+                            .help("Forward")
+                            .accessibilityLabel("Forward")
+                            .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                        }
+                    }
+                    .font(.system(size: size * 0.39, weight: .medium))
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .glassEffectID("history", in: glass)
+                    .glassEffectTransition(reduceMotion ? .identity : .materialize)
+                }
+                // One button whose symbol changes, so loading never swaps views under the glass.
+                GlassCircleButton(symbol: loading ? "xmark" : "arrow.clockwise", label: loading ? "Stop" : "Reload", size: size) {
+                    if loading { tab?.webView?.stopLoading() } else { tab?.webView?.reload() }
+                }
+                .disabled(!loading && tab?.isLoaded != true)
+                .glassEffectID("reload", in: glass)
             }
         }
-        .frame(height: floating ? Theme.controlSize : max(Theme.controlSize, lights.midY * 2))
-        .animation(.snappy(duration: 0.2), value: tab?.canGoForward)
+        .padding(.leading, leading)
     }
 }
 
@@ -388,6 +448,13 @@ struct SpaceTabs: View {
     let space: Space
     @State private var draggingTab = false
     @State private var folderName = ""
+    @State private var dividerHovered = false
+    @State private var clearAnimations = 0
+    /// Tabs being swept, with their position, so they leave top to bottom.
+    @State private var sweepOrder: [UUID: Int] = [:]
+    @FocusState private var clearFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -405,12 +472,17 @@ struct SpaceTabs: View {
 
             List {
                 Section {
-                    ForEach(space.folders) { folder in
-                        FolderRow(folder: folder, space: space).sidebarRow()
-                        // A collapsed folder still shows its selected tab, like Arc.
-                        ForEach(folder.isOpen ? folder.tabs : folder.tabs.filter { $0.id == space.selectedTabID }) { tab in
-                            row(tab, indent: 14)
+                    // One row type for folders and tabs at every depth, indented by nesting.
+                    let items = pinnedItems(space.folders, depth: 0)
+                    let edges = FolderGroupEdge.edges(of: items)
+                    ForEach(items) { item in
+                        Group {
+                            switch item {
+                            case .folder(let folder, _): FolderRow(folder: folder, space: space)
+                            case .tab(let tab, _): draggableRow(tab)
+                            }
                         }
+                        .sidebarRow(indent: Self.indent * CGFloat(item.depth), group: edges[item.id])
                     }
                     ForEach(space.pinnedTabs) { tab in row(tab) }
                         .onMove { store.moveTabs(in: .pinned, from: $0, to: $1) }
@@ -421,19 +493,30 @@ struct SpaceTabs: View {
                     }
                 }
                 Section {
-                    if !space.pinnedTabs.isEmpty || !space.folders.isEmpty {
-                        Rectangle().fill(.primary.opacity(0.1)).frame(height: 1)
-                            .padding(.horizontal, 4).padding(.vertical, 6).sidebarRow()
+                    if !space.pinnedTabs.isEmpty || !space.folders.isEmpty || !space.tabs.isEmpty {
+                        tabDivider.sidebarRow()
                     }
                     NewTabRow().sidebarRow()
-                    ForEach(space.tabs) { tab in row(tab) }
+                    ForEach(space.tabs) { tab in
+                        let order = sweepOrder[tab.id]
+                        row(tab)
+                            .offset(x: !reduceMotion && order != nil ? 56 : 0)
+                            .opacity(order != nil ? 0 : 1)
+                            .blur(radius: !reduceMotion && order != nil ? 1.5 : 0)
+                            .animation(order.map { reduceMotion ? .easeOut(duration: Self.sweepDuration)
+                                : .easeInOut(duration: Self.sweepDuration).delay(Self.sweepDelay($0)) }, value: order != nil)
+                    }
                         .onMove { store.moveTabs(in: .tabs, from: $0, to: $1) }
                         .dropDestination(for: String.self) { drop($0, in: .tabs, at: $1) }
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .animation(.snappy(duration: 0.25), value: space.allTabs.map(\.id))
+            // The table's own side insets would push rows in from the tiles' edge; rows supply theirs.
+            .contentMargins(.horizontal, 0, for: .scrollContent)
+            .environment(\.defaultMinListRowHeight, 0)
+            .padding(.horizontal, -Theme.listInsetCompensation)
+            .animation(Theme.motion, value: space.allTabs.map(\.id))
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .alert("Rename Folder", isPresented: Binding(get: { store.folderToRename != nil },
@@ -454,6 +537,78 @@ struct SpaceTabs: View {
         }
     }
 
+    private var tabDivider: some View {
+        let revealed = dividerHovered || clearFocused || voiceOver
+        return ZStack {
+            // Crossfade the full divider into the shorter line without changing the hit area.
+            Rectangle().fill(.primary.opacity(0.1)).frame(height: 1)
+                .opacity(revealed ? 0 : 1)
+            HStack(spacing: 8) {
+                Rectangle().fill(.primary.opacity(0.1)).frame(height: 1)
+                if !space.tabs.isEmpty {
+                    Button(action: sweepTabs) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "trash")
+                                .font(.system(size: 12, weight: .medium))
+                                .frame(width: 16, height: 16)
+                                .rotationEffect(.degrees(reduceMotion || revealed ? 0 : -12))
+                                .symbolEffect(.bounce, value: clearAnimations)
+                                .accessibilityHidden(true)
+                            Text("Clear All")
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                        .padding(.horizontal, 8)
+                        .frame(height: 26)
+                        .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .focused($clearFocused)
+                    .help("Close all unpinned tabs in this Space")
+                    .accessibilityLabel("Clear All")
+                    .disabled(!sweepOrder.isEmpty)
+                    .allowsHitTesting(revealed)
+                    .offset(x: reduceMotion || revealed ? 0 : 8)
+                    .scaleEffect(reduceMotion || revealed ? 1 : 0.94, anchor: .trailing)
+                }
+            }
+            .opacity(revealed ? 1 : 0)
+        }
+        .frame(height: 28)
+        .padding(.horizontal, 4)
+        .contentShape(.rect)
+        .onHover { dividerHovered = $0 }
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .smooth(duration: 0.32), value: revealed)
+        .animation(Theme.fade, value: space.tabs.isEmpty)
+    }
+
+    private static let sweepDuration = 0.32
+    /// Top to bottom, capped so clearing a long list stays responsive.
+    private static func sweepDelay(_ index: Int) -> Double { Double(min(index, 8)) * 0.035 }
+
+    private func sweepTabs() {
+        guard sweepOrder.isEmpty, !space.tabs.isEmpty else { return }
+        sweepOrder = Dictionary(uniqueKeysWithValues: space.tabs.enumerated().map { ($1.id, $0) })
+        let ids = Set(sweepOrder.keys)
+        if !reduceMotion { clearAnimations += 1 }
+        let total = Self.sweepDuration + (reduceMotion ? 0 : Self.sweepDelay(ids.count - 1))
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(total + 0.02))
+            store.closeUnpinnedTabs(in: space, matching: ids)
+            sweepOrder = [:]
+        }
+    }
+
+    private func draggableRow(_ tab: BrowserTab) -> some View {
+        TabRow(tab: tab, space: space)
+            .itemProvider {
+                trackDrag()
+                return NSItemProvider(object: tab.id.uuidString as NSString)
+            }
+    }
+
     private func row(_ tab: BrowserTab, indent: CGFloat = 0) -> some View {
         TabRow(tab: tab, space: space)
             .sidebarRow(indent: indent)
@@ -464,7 +619,24 @@ struct SpaceTabs: View {
     }
 
     /// Tabs dropped in from another section move here; reordering within a section stays with onMove.
+    static let indent: CGFloat = 14
+
+    /// Folders flattened into rows with their depth. Closed folders still show their selected tab, like Arc.
+    private func pinnedItems(_ folders: [TabFolder], depth: Int) -> [PinnedItem] {
+        folders.flatMap { folder -> [PinnedItem] in
+            let inside: [PinnedItem] = folder.isOpen
+                ? pinnedItems(folder.folders, depth: depth + 1) + folder.tabs.map { .tab($0, depth + 1) }
+                : folder.allTabs.filter { $0.id == space.selectedTabID }.map { .tab($0, depth + 1) }
+            return [.folder(folder, depth)] + inside
+        }
+    }
+
     private func drop(_ ids: [String], in section: TabSection, at index: Int) {
+        // A folder dropped among the pinned rows leaves its parent for the top level.
+        if section == .pinned, let folder = ids.first.flatMap(store.folder(id:)) {
+            store.move(folder, into: nil)
+            return
+        }
         guard let tab = ids.first.flatMap(store.tab(id:)),
               space.section(of: tab) != section || space.folder(of: tab) != nil else { return }
         store.place(tab, in: section, at: index)
@@ -472,10 +644,10 @@ struct SpaceTabs: View {
 
     /// SwiftUI reports no drag end, but a drag lasts exactly as long as the mouse button is held.
     private func trackDrag() {
-        withAnimation(.snappy) { draggingTab = true }
+        withAnimation(Theme.motion) { draggingTab = true }
         Task {
             while NSEvent.pressedMouseButtons & 1 != 0 { try? await Task.sleep(for: .milliseconds(100)) }
-            withAnimation(.snappy) { draggingTab = false }
+            withAnimation(Theme.motion) { draggingTab = false }
         }
     }
 }
@@ -489,7 +661,7 @@ struct DropZone: View {
     @State private var targeted = false
 
     var body: some View {
-        Label(title, systemImage: systemImage)
+        Label(LocalizedStringKey(title), systemImage: systemImage)
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(targeted ? Color.accentColor : .secondary)
             .frame(maxWidth: .infinity)
@@ -500,9 +672,67 @@ struct DropZone: View {
                     .strokeBorder(targeted ? Color.accentColor : .secondary.opacity(0.4),
                                   style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
             }
-            .animation(.snappy(duration: 0.2), value: targeted)
+            .animation(Theme.motion, value: targeted)
             .tabDrop(store, isTargeted: { targeted = $0 }, action: action)
             .transition(.opacity)
+    }
+}
+
+/// Where a row sits in an open top-level folder's card: the folder row is its top, its last row the bottom.
+enum FolderGroupEdge {
+    case top, middle, bottom, single
+
+    static func edges(of items: [PinnedItem]) -> [UUID: FolderGroupEdge] {
+        var edges: [UUID: FolderGroupEdge] = [:]
+        var index = 0
+        while index < items.count {
+            guard case .folder(let folder, 0) = items[index], folder.isOpen else { index += 1; continue }
+            var end = index
+            while end + 1 < items.count, items[end + 1].depth > 0 { end += 1 }
+            for row in index...end {
+                edges[items[row].id] = index == end ? .single : row == index ? .top : row == end ? .bottom : .middle
+            }
+            index = end + 1
+        }
+        return edges
+    }
+}
+
+struct FolderGroupBackground: View {
+    let edge: FolderGroupEdge?
+    @Environment(\.colorScheme) private var scheme
+    // Row backgrounds live outside the sidebar's environment, so read the setting directly.
+    @AppStorage(AppearanceKey.roundness) private var roundness = 1.0
+
+    var body: some View {
+        if let edge {
+            let radius = Theme.rowRadius * roundness
+            let top = edge == .top || edge == .single ? radius : 0
+            let bottom = edge == .bottom || edge == .single ? radius : 0
+            UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom,
+                                   topTrailingRadius: top, style: .continuous)
+                .fill(.white.opacity(scheme == .dark ? 0.045 : 0.2))
+        } else {
+            Color.clear
+        }
+    }
+}
+
+enum PinnedItem: Identifiable {
+    case folder(TabFolder, Int)
+    case tab(BrowserTab, Int)
+
+    var id: UUID {
+        switch self {
+        case .folder(let folder, _): folder.id
+        case .tab(let tab, _): tab.id
+        }
+    }
+
+    var depth: Int {
+        switch self {
+        case .folder(_, let depth), .tab(_, let depth): depth
+        }
     }
 }
 
@@ -518,8 +748,12 @@ extension View {
     }
 
     /// Plain list row: no insets, separator or background, so rows look like the rest of the sidebar.
-    func sidebarRow(indent: CGFloat = 0) -> some View {
-        listRowInsets(EdgeInsets(top: 1, leading: indent, bottom: 1, trailing: 0))
+    /// Rows of an open folder share one soft rounded card (`group`), like a grouped list section.
+    func sidebarRow(indent: CGFloat = 0, group: FolderGroupEdge? = nil) -> some View {
+        // Drawn behind the row content, reaching back over the indent and the 1 pt insets so the
+        // segments join (listRowBackground ignores the shape's corners on macOS).
+        background { FolderGroupBackground(edge: group).padding(.leading, -indent).padding(.vertical, -1) }
+            .listRowInsets(EdgeInsets(top: 1, leading: indent, bottom: 1, trailing: 0))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }
@@ -542,17 +776,41 @@ struct TabRow: View {
                 .truncationMode(.tail)
                 .foregroundStyle(selected ? .primary : .secondary)
             Spacer(minLength: 0)
-            if hovering || selected {
-                Button { store.close(tab) } label: {
+            if tab.isAudible || tab.isMuted {
+                // Speaker badge: click mutes or unmutes this tab.
+                Button { store.toggleMute(tab) } label: {
+                    Image(systemName: tab.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help(LocalizedStringKey(tab.isMuted ? "Unmute Tab" : "Mute Tab"))
+            }
+            if hovering, pinned, tab.hasLeftPinnedPage {
+                Button { store.resetToPinned(tab) } label: {
+                    Image(systemName: "arrow.uturn.backward").font(.system(size: 10, weight: .bold))
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Back to Pinned Page")
+                .transition(.opacity)
+            }
+            Button { store.close(tab) } label: {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
                         .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .help(pinned ? "Unload Tab" : "Close Tab")
-                .transition(.opacity)
-            }
+                .help(LocalizedStringKey(pinned ? "Unload Tab" : "Close Tab"))
+                .accessibilityLabel(LocalizedStringKey(pinned ? "Unload Tab" : "Close Tab"))
+                .opacity(hovering || selected ? 1 : 0)
+                .allowsHitTesting(hovering || selected)
+                .accessibilityHidden(!hovering && !selected)
         }
         .font(.system(size: 13, weight: selected ? .medium : .regular))
         .padding(.leading, 10)
@@ -561,7 +819,7 @@ struct TabRow: View {
         .background { RowPlate(selected: selected, hovering: hovering) }
         .contentShape(Rectangle())
         .onTapGesture { store.select(tab) }
-        .onHover { hovering = $0 }
+        .onHover { hovering = $0; store.trackHover(tab, $0) }
         .contextMenu { TabMenu(tab: tab) }
     }
 }
@@ -588,29 +846,35 @@ struct NewTabRow: View {
     }
 }
 
-/// Collapsible folder of pinned tabs. Click toggles; a tab row dropped on it moves inside.
+/// Collapsible folder of pinned tabs (and subfolders). Click toggles; clicking the icon picks a symbol
+/// for it, Zen-style. Tabs or folders dropped on it move inside.
 struct FolderRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.roundness) private var roundness
     @Environment(BrowserStore.self) private var store
     let folder: TabFolder
     let space: Space
     @State private var hovering = false
     @State private var targeted = false
+    @State private var pickingIcon = false
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "folder.fill")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.accent(for: space))
-                .frame(width: 16)
+            FolderGlyph(folder: folder, tint: Theme.accent(for: space))
+                .padding(4)
+                .contentShape(Rectangle())
+                .padding(-4)
+                .onTapGesture { pickingIcon = true }
+                .help("Change Icon")
+                .popover(isPresented: $pickingIcon, arrowEdge: .bottom) { FolderIconPicker(folder: folder) }
             Text(folder.name)
                 .lineLimit(1)
                 .truncationMode(.tail)
+            Spacer(minLength: 0)
             Image(systemName: "chevron.right")
-                .font(.system(size: 9, weight: .bold))
+                .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .rotationEffect(.degrees(folder.isOpen ? 90 : 0))
-            Spacer(minLength: 0)
         }
         .font(.system(size: 13, weight: .medium))
         .padding(.horizontal, 10)
@@ -621,19 +885,198 @@ struct FolderRow: View {
                 .strokeBorder(Theme.accent(for: space), lineWidth: 1.5)
                 .opacity(targeted ? 1 : 0)
         }
-        .animation(.snappy(duration: 0.2), value: targeted)
+        .animation(Theme.motion, value: targeted)
         .contentShape(Rectangle())
-        .onTapGesture { withAnimation(.snappy) { folder.isOpen.toggle() } }
+        .onTapGesture { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { folder.isOpen.toggle() } }
         .onHover { hovering = $0 }
-        .tabDrop(store, isTargeted: { targeted = $0 }) { store.place($0, in: folder) }
+        .draggable("folder:" + folder.id.uuidString)
+        .dropDestination(for: String.self) { ids, _ in
+            guard let id = ids.first else { return false }
+            if let dropped = store.folder(id: id) {
+                store.move(dropped, into: folder)
+            } else if let tab = store.tab(id: id) {
+                store.place(tab, in: folder)
+            } else {
+                return false
+            }
+            return true
+        } isTargeted: { targeted = $0 }
         .contextMenu {
             Button("Rename…") { store.folderToRename = folder }
+            Button("Change Icon…") { pickingIcon = true }
+            Divider()
+            Button("New Subfolder") { store.newFolder(in: folder) }
             Button("New Folder") { store.newFolder() }
+            let targets = space.allFolders.filter { t in !folder.allFolders.contains { $0.id == t.id } && t.id != space.parent(of: folder)?.id }
+            if !targets.isEmpty {
+                Menu("Move to Folder") {
+                    ForEach(targets) { t in Button(t.name) { store.move(folder, into: t) } }
+                }
+            }
+            if space.parent(of: folder) != nil {
+                Button("Move Out of Folder") { store.move(folder, into: nil) }
+            }
             Divider()
             Button("Delete Folder") { store.delete(folder) }
         }
         .accessibilityAddTraits(.isButton)
         .accessibilityValue(folder.isOpen ? "Expanded" : "Collapsed")
+    }
+}
+
+/// Favicon-sized symbol in the Space's colour, so folder names line up with tab titles. The plain
+/// folder is an outline: filled, it read as a solid block on pale Space colours.
+/// Imported symbols unavailable on this OS fall back to the folder.
+struct FolderGlyph: View {
+    let folder: TabFolder
+    let tint: Color
+
+    var body: some View {
+        let symbol = folder.icon.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil ? nil : $0 } ?? "folder"
+        Image(systemName: symbol)
+            .font(.system(size: 14, weight: .medium))
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(tint)
+            .frame(width: 16, height: 16)
+    }
+}
+
+/// Symbols for a folder, grouped by theme and searchable by symbol or group name; the trash clears
+/// it back to a plain folder.
+struct FolderIconPicker: View {
+    let folder: TabFolder
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    struct Category: Identifiable {
+        let title: LocalizedStringResource
+        let symbols: [String]
+        var id: String { symbols[0] }
+    }
+
+    static let categories: [Category] = [
+        Category(title: "Work", symbols: [
+            "briefcase.fill", "building.2.fill", "building.columns.fill", "chart.bar.fill", "chart.pie.fill",
+            "chart.line.uptrend.xyaxis", "doc.fill", "doc.text.fill", "calendar", "clock.fill", "alarm.fill", "hourglass",
+            "paperclip", "printer.fill", "tray.fill", "archivebox.fill", "envelope.fill", "phone.fill", "megaphone.fill",
+            "checkmark.square.fill", "flag.fill", "pin.fill", "tag.fill", "bookmark.fill", "bell.fill", "key.fill",
+            "lock.fill", "shield.fill",
+        ]),
+        Category(title: "Money & Shopping", symbols: [
+            "creditcard.fill", "banknote.fill", "dollarsign", "cart.fill", "bag.fill", "basket.fill", "storefront.fill",
+            "gift.fill", "shippingbox.fill",
+        ]),
+        Category(title: "Technology", symbols: [
+            "chevron.left.forwardslash.chevron.right", "curlybraces", "terminal.fill", "cpu.fill", "server.rack",
+            "cylinder.split.1x2.fill", "desktopcomputer", "laptopcomputer", "iphone", "keyboard.fill", "ladybug.fill",
+            "wifi", "antenna.radiowaves.left.and.right", "icloud.fill", "link", "globe", "hammer.fill", "wrench.fill",
+            "puzzlepiece.fill", "square.stack.3d.up.fill", "square.grid.2x2.fill", "circle.grid.3x3.fill",
+        ]),
+        Category(title: "Learning", symbols: [
+            "book.fill", "books.vertical.fill", "magazine.fill", "newspaper.fill", "graduationcap.fill", "lightbulb.fill",
+            "pencil", "atom", "flask.fill", "testtube.2", "brain.head.profile",
+        ]),
+        Category(title: "Media & Art", symbols: [
+            "film.fill", "tv.fill", "play.rectangle.fill", "video.fill", "camera.fill", "photo.fill", "music.note",
+            "music.mic", "headphones", "guitars.fill", "pianokeys", "paintbrush.fill", "paintpalette.fill", "scissors",
+            "theatermasks.fill", "ticket.fill", "gamecontroller.fill", "dice.fill", "sparkles", "wand.and.stars",
+        ]),
+        Category(title: "People", symbols: [
+            "person.fill", "person.2.fill", "person.3.fill", "face.smiling.fill", "bubble.left.fill", "heart.fill",
+            "paperplane.fill", "eye.fill", "crown.fill",
+        ]),
+        Category(title: "Travel & Places", symbols: [
+            "airplane", "car.fill", "bicycle", "tram.fill", "sailboat.fill", "map.fill", "mappin", "location.fill",
+            "globe.americas.fill", "house.fill", "bed.double.fill", "umbrella.fill",
+        ]),
+        Category(title: "Nature", symbols: [
+            "leaf.fill", "tree.fill", "mountain.2.fill", "sun.max.fill", "moon.fill", "cloud.fill", "snowflake",
+            "drop.fill", "flame.fill", "bolt.fill", "pawprint.fill", "dog.fill", "cat.fill", "bird.fill", "fish.fill",
+        ]),
+        Category(title: "Food, Health & Sport", symbols: [
+            "fork.knife", "cup.and.saucer.fill", "wineglass.fill", "birthday.cake.fill", "carrot.fill", "dumbbell.fill",
+            "figure.run", "soccerball", "football.fill", "basketball.fill", "trophy.fill", "medal.fill", "stethoscope",
+            "cross.case.fill", "pills.fill",
+        ]),
+        Category(title: "Symbols", symbols: [
+            "star.fill", "circle.fill", "exclamationmark.triangle.fill", "infinity", "number", "folder.fill",
+        ]),
+    ]
+
+    /// A group matches by its (localized) name, otherwise its symbols match by their SF Symbol name.
+    // ponytail: symbol names are English; add per-symbol keywords if searching in Portuguese falls short.
+    private var shown: [Category] {
+        let text = query.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return Self.categories }
+        return Self.categories.compactMap { category in
+            if String(localized: category.title).localizedStandardContains(text) { return category }
+            let symbols = category.symbols.filter { $0.replacing(".", with: " ").localizedStandardContains(text) }
+            return symbols.isEmpty ? nil : Category(title: category.title, symbols: symbols)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Spacer()
+                Text("Icons").font(.system(size: 13, weight: .semibold))
+                Spacer()
+            }
+            .overlay(alignment: .trailing) {
+                Button { folder.icon = nil; dismiss() } label: { Image(systemName: "trash") }
+                    .buttonStyle(.borderless)
+                    .help("Remove Icon")
+                    .disabled(folder.icon == nil)
+            }
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search Icons", text: $query)
+                    .textFieldStyle(.plain)
+            }
+            .font(.system(size: 12))
+            .padding(.horizontal, 8)
+            .frame(height: 26)
+            .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 7))
+            ScrollView {
+                let categories = shown
+                if categories.isEmpty {
+                    Text("No Icons")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 40)
+                }
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(categories) { category in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(category.title)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                            LazyVGrid(columns: Array(repeating: GridItem(.fixed(28), spacing: 6), count: 7), spacing: 6) {
+                                ForEach(category.symbols, id: \.self) { symbol in
+                                    Button {
+                                        folder.icon = symbol
+                                        dismiss()
+                                    } label: {
+                                        Image(systemName: symbol)
+                                            .font(.system(size: 14))
+                                            .frame(width: 28, height: 28)
+                                            .background(folder.icon == symbol ? AnyShapeStyle(.tint.opacity(0.3)) : AnyShapeStyle(.clear),
+                                                        in: .rect(cornerRadius: 7))
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(symbol)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(height: 280)
+        }
+        .padding(12)
+        .frame(width: 250)
     }
 }
 
@@ -647,23 +1090,52 @@ struct EssentialTile: View {
 
     var body: some View {
         let selected = space.selectedTabID == tab.id
+        // Like Zen: the selected Essential takes on its icon's own colour.
+        let tint = selected ? tab.favicon.flatMap(Favicons.accent(of:)).map(Color.init(nsColor:)) : nil
+        let shape = RoundedRectangle(cornerRadius: Theme.tileRadius * roundness, style: .continuous)
         TabIcon(tab: tab, space: space, size: 18)
             .opacity(!tab.isLoaded && !selected ? 0.7 : 1)
             .frame(maxWidth: .infinity)
             .frame(height: Theme.tileHeight)
             .background {
                 ZStack {
-                    RoundedRectangle(cornerRadius: Theme.tileRadius * roundness, style: .continuous).fill(.white.opacity(0.07))
-                    RowPlate(selected: selected, hovering: hovering, radius: Theme.tileRadius * roundness)
+                    shape.fill(.white.opacity(0.07))
+                    if let tint {
+                        shape.fill(tint.opacity(0.38))
+                        shape.strokeBorder(tint.opacity(0.65), lineWidth: 1)
+                    } else {
+                        RowPlate(selected: selected, hovering: hovering, radius: Theme.tileRadius * roundness)
+                    }
                 }
+                .animation(Theme.motion, value: selected)
             }
             .overlay {
                 RoundedRectangle(cornerRadius: Theme.tileRadius * roundness, style: .continuous)
                     .strokeBorder(Theme.accent(for: space), lineWidth: 1.5)
                     .opacity(targeted ? 1 : 0)
             }
-            .onHover { hovering = $0 }
-            .animation(.snappy(duration: 0.2), value: targeted)
+            .overlay(alignment: .topTrailing) {
+                // Which Essential is making sound; click to mute it without switching to it.
+                if tab.isAudible || tab.isMuted {
+                    Button { store.toggleMute(tab) } label: {
+                        Image(systemName: tab.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .symbolEffect(.variableColor.iterative, options: .repeat(.continuous),
+                                          isActive: !tab.isMuted && tab.isAudible)
+                            .foregroundStyle(.white)
+                            .frame(width: 18, height: 18)
+                            .background(Theme.accent(for: space).opacity(0.9), in: .circle)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(4)
+                    .help(LocalizedStringKey(tab.isMuted ? "Unmute Tab" : "Mute Tab"))
+                    .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .animation(Theme.motion, value: tab.isAudible || tab.isMuted)
+            .onHover { hovering = $0; store.trackHover(tab, $0) }
+            .animation(Theme.motion, value: targeted)
             .contentShape(Rectangle())
             .onTapGesture { store.select(tab) }
             .draggable(tab.id.uuidString)
@@ -704,8 +1176,8 @@ struct TabIcon: View {
             }
         }
         .task(id: tab.url?.host()) {
-            // Restored and unloaded tabs read the cache; they never create a web view for an icon.
-            guard tab.favicon == nil, let image = await Favicons.cached(for: tab.url),
+            // Restored and unloaded tabs never create a web view for an icon.
+            guard tab.favicon == nil, let image = await Favicons.icon(for: tab.url),
                   !Task.isCancelled, tab.favicon == nil else { return }
             tab.favicon = image
         }
@@ -730,7 +1202,7 @@ struct TabMenu: View {
         } else {
             Button("Pin") { store.place(tab, in: .pinned, at: .max) }
         }
-        if let folders = space?.folders.filter({ $0.id != folder?.id }), !folders.isEmpty {
+        if let folders = space?.allFolders.filter({ $0.id != folder?.id }), !folders.isEmpty {
             Menu("Move to Folder") {
                 ForEach(folders) { f in Button(f.name) { store.place(tab, in: f) } }
             }
@@ -741,58 +1213,234 @@ struct TabMenu: View {
         if section == .pinned {
             Button("New Folder") { store.newFolder() }
         }
-        Button(tab.isPoppedOut ? "Exit Picture in Picture" : "Picture in Picture") { PopOutPlayer.shared.toggle(tab) }
+        Button(LocalizedStringKey(tab.isPoppedOut ? "Exit Picture in Picture" : "Picture in Picture")) { PopOutPlayer.shared.toggle(tab) }
             .disabled(!tab.isLoaded)
         Button("Copy Link") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(tab.url?.absoluteString ?? "", forType: .string)
         }
         .disabled(tab.url == nil)
+        Button("Share…") { PageTools.share(tab) }.disabled(tab.url == nil)
+        if tab.hasLeftPinnedPage {
+            Button("Back to Pinned Page") { store.resetToPinned(tab) }
+        }
+        Button("Duplicate Tab") { store.duplicate(tab) }.disabled(tab.url == nil)
+        Button(LocalizedStringKey(tab.isMuted ? "Unmute Tab" : "Mute Tab")) { store.toggleMute(tab) }.disabled(!tab.isLoaded)
+        Button("Open in Split View") { store.openInSplit(tab) }
+        let others = store.spaces.filter { $0.id != space?.id }
+        if !others.isEmpty {
+            Menu("Move to Space") {
+                ForEach(others) { other in Button(other.name) { store.move(tab, to: other) } }
+            }
+        }
         Divider()
-        Button(section == .tabs ? "Close Tab" : "Unload") { store.close(tab) }
+        Button(LocalizedStringKey(section == .tabs ? "Close Tab" : "Unload")) { store.close(tab) }
+        if section == .tabs {
+            Button("Close Other Tabs") { store.closeOthers(tab) }
+            Button("Close Tabs Below") { store.closeBelow(tab) }
+        }
     }
 }
 
-/// Space menu on the left, Space dots in a glass capsule, downloads on the right.
-/// Space badge on the left (switcher + Settings), Space dots in a glass capsule, downloads on the right.
+/// Toolbox on the left opens the library, Space dots sit centred, downloads on the right. While
+/// the library is open only the toolbox stays, under the rail, as its close button.
 struct BottomBar: View {
     @Environment(BrowserStore.self) private var store
-    @State private var showDownloads = false
+    @State private var showingDownloads = false
 
     var body: some View {
         let space = store.activeSpace
-        HStack(spacing: 0) {
-            Menu {
-                ForEach(store.spaces) { other in
-                    Toggle(other.name, isOn: Binding(get: { other.id == store.activeSpaceID },
-                                                     set: { if $0 { store.switchSpace(to: other) } }))
+        let library = store.library != nil
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 0) {
+                ToolboxButton(open: library, tint: Theme.accent(for: space)) {
+                    store.library = library ? nil : .spaces
                 }
-                Divider()
-                Button("New Space") { store.addSpace() }
-                Button("Settings…") { SidebarActions.openSettings() }
-            } label: {
-                SpaceBadge(space: space, size: Theme.controlSize)
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .help(space.name)
+                .contextMenu { Button("New Space") { store.addSpace() } }
+                // Centred under the library rail while it is open.
+                .padding(.leading, library ? (LibrarySection.railWidth - Theme.controlSize) / 2 - 2 : 0)
 
-            Spacer(minLength: 8)
-            SpaceDots()
-            Spacer(minLength: 8)
+                Spacer(minLength: 8)
 
-            GlassCircleButton(symbol: Downloads.shared.hasActive ? "arrow.down.circle.dotted" : "arrow.down",
-                              label: "Downloads", tint: Downloads.shared.hasActive ? Theme.accent(for: space) : nil) {
-                showDownloads.toggle()
+                if !library {
+                    DownloadsButton(accent: Theme.accent(for: space)) { showingDownloads.toggle() }
+                        .popover(isPresented: $showingDownloads, arrowEdge: .top) { DownloadsPopover() }
+                        .transition(.opacity)
+                }
             }
-            .popover(isPresented: $showDownloads, arrowEdge: .top) { DownloadsPopover() }
+            // Centred on the sidebar, not between the two side controls.
+            .overlay {
+                if !library { SpaceDots().transition(.opacity) }
+            }
         }
         .padding(.horizontal, 2)
     }
 }
 
-/// The Space's photo inside a thin accent ring with a small gap, or its initial on the accent.
+/// The library's toolbox. Hovering lifts the lid a little and three tiny sparkles drift out; with
+/// the library open it becomes the close button.
+struct ToolboxButton: View {
+    let open: Bool
+    let tint: Color
+    let action: () -> Void
+    @State private var hovering = false
+    @State private var burst = 0
+    @State private var appeared = Date.distantFuture
+    @State private var dwell: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                if open {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
+                } else {
+                    BoxGlyph(lid: hovering && !reduceMotion ? 1 : 0)
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
+                }
+            }
+            .controlHover(hovering)
+            .frame(width: Theme.controlSize, height: Theme.controlSize)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .overlay {
+            if !reduceMotion && !open { Sparkles(trigger: burst, tint: tint).allowsHitTesting(false) }
+        }
+        .animation(.spring(duration: 0.35, bounce: 0.3), value: open)
+        .onAppear { appeared = .now }
+        .onHover { inside in
+            withAnimation(.spring(duration: 0.6, bounce: 0.15)) { hovering = inside }
+            dwell?.cancel()
+            // Only a pointer that arrives and rests: not one the layout slid under the button
+            // (sidebar appearing, library closing) and not one just passing over it.
+            guard inside, !open, Date.now.timeIntervalSince(appeared) > 0.6 else { return }
+            dwell = Task {
+                try? await Task.sleep(for: .milliseconds(120))
+                if !Task.isCancelled, hovering { burst += 1 }
+            }
+        }
+        // Esc closes the library, as the rail's old Back button did.
+        .keyboardShortcut(open ? KeyboardShortcut(.escape, modifiers: []) : nil)
+        .help(open ? "Close Library" : "Library")
+        .accessibilityLabel(open ? "Close Library" : "Library")
+    }
+}
+
+/// A small box drawn in strokes so its lid can hinge open from the left corner.
+private struct BoxGlyph: View {
+    /// 0 closed, 1 lid lifted.
+    var lid: CGFloat
+
+    var body: some View {
+        VStack(spacing: 1) {
+            RoundedRectangle(cornerRadius: 1.5)
+                .stroke(.foreground, lineWidth: 1.4)
+                .frame(width: 12.5, height: 3.5)
+                .rotationEffect(.degrees(-20 * lid), anchor: .bottomLeading)
+                .offset(y: -1 * lid)
+            ZStack {
+                RoundedRectangle(cornerRadius: 2)
+                    .stroke(.foreground, lineWidth: 1.4)
+                Capsule()
+                    .fill(.foreground)
+                    .frame(width: 4, height: 1.4)
+                    .offset(y: -1.2)
+            }
+            .frame(width: 11, height: 7.5)
+        }
+        .offset(y: 0.5)
+    }
+}
+
+/// Three sparkles that rise from the box, turn a quarter and fade, slightly staggered.
+private struct Sparkles: View {
+    let trigger: Int
+    let tint: Color
+    // ponytail: fixed paths; randomise per burst if it ever feels repetitive.
+    private let paths: [(x: CGFloat, y: CGFloat, size: CGFloat)] = [(-11, -14, 6), (1, -19, 8), (12, -12, 5)]
+
+    var body: some View {
+        ZStack {
+            ForEach(paths.indices, id: \.self) { i in
+                let path = paths[i]
+                Image(systemName: "sparkle")
+                    .font(.system(size: path.size, weight: .bold))
+                    .foregroundStyle(tint)
+                    .keyframeAnimator(initialValue: CGFloat(0), trigger: trigger) { view, t in
+                        view
+                            .scaleEffect(0.3 + 0.7 * sin(CGFloat.pi * t))
+                            .rotationEffect(.degrees(90 * t))
+                            .offset(x: path.x * t, y: path.y * t)
+                            .opacity(sin(CGFloat.pi * t))
+                    } keyframes: { _ in
+                        LinearKeyframe(0, duration: Double(i) * 0.07)
+                        CubicKeyframe(1, duration: 0.75)
+                    }
+            }
+        }
+        .offset(y: -3)
+    }
+}
+
+struct SpaceDots: View {
+    @Environment(BrowserStore.self) private var store
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered: UUID?
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(store.spaces) { space in
+                let active = space.id == store.activeSpaceID
+                let lifted = hovered == space.id
+                Circle()
+                    .fill(active ? (scheme == .dark ? Color.white : Color.primary)
+                                 : Color.primary.opacity(lifted ? 0.6 : 0.3))
+                    // A faint glow marks the current Space in the dark.
+                    .shadow(color: .white.opacity(active && scheme == .dark ? 0.5 : 0), radius: 3)
+                    .frame(width: 6, height: 6)
+                    .scaleEffect(active ? 1.2 : lifted ? 1.15 : 1)
+                    .offset(y: lifted && !reduceMotion ? -3 : 0)
+                    .frame(width: 14, height: 22)
+                    .contentShape(Rectangle())
+                    .overlay(alignment: .top) {
+                        if lifted {
+                            Text(space.name)
+                                .font(.system(size: 11, weight: .medium))
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                // Material, not glass: glass here would melt into the dots capsule.
+                                .background(.regularMaterial, in: .capsule)
+                                .offset(y: -30)
+                                .transition(.opacity.combined(with: .offset(y: 4)))
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .zIndex(lifted ? 1 : 0)
+                    .onHover { inside in
+                        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.3, bounce: 0.5)) {
+                            if inside { hovered = space.id } else if hovered == space.id { hovered = nil }
+                        }
+                    }
+                    .onTapGesture { store.switchSpace(to: space) }
+                    .accessibilityLabel(space.name)
+                    .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+        .padding(.horizontal, 6)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .animation(Theme.motion, value: store.activeSpaceID)
+        .contextMenu { Button("New Space") { store.addSpace() } }
+    }
+}
+
+/// A portrait shares the Space's color without adding another glass surface inside a control.
 struct SpaceBadge: View {
     let space: Space
     let size: CGFloat
@@ -800,49 +1448,162 @@ struct SpaceBadge: View {
     var body: some View {
         Group {
             if let avatar = space.avatar {
-                ZStack {
-                    Circle().strokeBorder(Theme.accent(for: space), lineWidth: 1.5)
-                    Image(nsImage: avatar)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: size - 7, height: size - 7)
-                        .clipShape(Circle())
-                }
+                Image(nsImage: avatar)
+                    .resizable()
+                    .scaledToFill()
             } else {
                 Text(space.name.prefix(1).uppercased())
-                    .font(.system(size: size * 0.4, weight: .bold, design: .rounded))
+                    .font(.system(size: size * 0.43, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.badgeForeground(for: space))
-                    .frame(width: size - 6, height: size - 6)
-                    .background(Theme.accent(for: space).gradient, in: .circle)
-                    .frame(width: size, height: size)
-                    .glassEffect(.regular.interactive(), in: .circle)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.accent(for: space).gradient)
             }
         }
         .frame(width: size, height: size)
-        .contentShape(Circle())
+        .clipShape(.rect(cornerRadius: size * 0.34))
+        .overlay {
+            RoundedRectangle(cornerRadius: size * 0.34)
+                .strokeBorder(.white.opacity(0.18), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
     }
 }
 
-struct SpaceDots: View {
+private struct SpaceSwitcher: View {
     @Environment(BrowserStore.self) private var store
+    @Binding var isPresented: Bool
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(store.spaces) { space in
-                let active = space.id == store.activeSpaceID
-                Circle()
-                    .fill(.primary.opacity(active ? 0.95 : 0.35))
-                    .frame(width: 6, height: 6)
-                    .scaleEffect(active ? 1.15 : 1)
-                    .frame(width: 14, height: 22)
-                    .contentShape(Rectangle())
-                    .onTapGesture { store.switchSpace(to: space) }
-                    .help(space.name)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Spaces")
+                .font(.system(size: 13, weight: .semibold))
+                .padding(.horizontal, 8)
+                .padding(.top, 4)
+            ScrollView {
+                VStack(spacing: 4) {
+                    ForEach(store.spaces) { space in
+                        SpaceSwitcherRow(space: space, selected: store.activeSpaceID == space.id) {
+                            store.switchSpace(to: space)
+                            isPresented = false
+                        }
+                    }
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(312, CGFloat(store.spaces.count) * 48 - 4))
+            Divider().padding(.horizontal, 8)
+            HStack {
+                Button("New Space", systemImage: "plus") {
+                    isPresented = false
+                    store.addSpace()
+                }
+                Spacer()
+                Button("Library", systemImage: "square.grid.2x2") {
+                    isPresented = false
+                    store.library = .spaces
+                }
+            }
+            .buttonStyle(.borderless)
+            .font(.system(size: 12))
+            .padding(8)
+        }
+        .padding(8)
+        .frame(width: 280)
+    }
+}
+
+private struct SpaceSwitcherRow: View {
+    let space: Space
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                SpaceBadge(space: space, size: 28)
+                Text(space.name)
+                    .font(.system(size: 13, weight: selected ? .medium : .regular))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Image(systemName: "checkmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .opacity(selected ? 1 : 0)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 44)
+            .background { RowPlate(selected: selected, hovering: hovering) }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Downloads control: a thin progress ring traces the button while files arrive (spinning when the
+/// size is unknown), and the arrow briefly turns into a checkmark when one finishes.
+struct DownloadsButton: View {
+    let accent: Color
+    let action: () -> Void
+    @State private var justFinished = false
+    @State private var spin = false
+    @State private var hovering = false
+    @State private var dips = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let downloads = Downloads.shared
+        let running = downloads.items.filter { $0.state == .running }
+        let known = running.compactMap(\.fraction)
+        // Overall progress across running files; nil while no size is known yet.
+        let fraction: Double? = known.isEmpty ? nil : known.reduce(0, +) / Double(running.count)
+        let finished = downloads.items.filter { $0.state == .finished }.count
+
+        Button(action: action) {
+            Image(systemName: justFinished ? "checkmark" : "tray.and.arrow.down")
+                .font(.system(size: 13.5, weight: .medium))
+                .controlHover(hovering || justFinished)
+                .symbolEffect(.bounce.down.byLayer, options: .speed(0.8), value: dips)
+                .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+                .symbolEffect(.bounce.down, options: .repeat(.periodic(delay: 1.2)),
+                              isActive: !running.isEmpty && !reduceMotion)
+                .frame(width: Theme.controlSize, height: Theme.controlSize)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .onHover { inside in
+            hovering = inside
+            if inside && !reduceMotion { dips += 1 }
+        }
+        .overlay {
+            if !running.isEmpty {
+                ZStack {
+                    Circle().stroke(.primary.opacity(0.12), lineWidth: 2)
+                    Circle()
+                        .trim(from: 0, to: fraction.map { max(0.03, $0) } ?? 0.25)
+                        .stroke(accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.degrees(-90 + (fraction == nil && spin && !reduceMotion ? 360 : 0)))
+                        .animation(.smooth(duration: 0.3), value: fraction)
+                }
+                .padding(-2.5)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+                .onAppear {
+                    guard !reduceMotion else { return }
+                    withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { spin = true }
+                }
+                .onDisappear { spin = false }
             }
         }
-        .padding(.horizontal, 6)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .animation(.snappy(duration: 0.25), value: store.activeSpaceID)
-        .contextMenu { Button("New Space") { store.addSpace() } }
+        .animation(.easeOut(duration: 0.25), value: running.isEmpty)
+        .onChange(of: finished) { old, new in
+            guard new > old else { return }
+            withAnimation(Theme.motion) { justFinished = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { withAnimation(Theme.motion) { justFinished = false } }
+        }
+        .help(running.isEmpty ? "Downloads" : "Downloading \(running.count) file\(running.count == 1 ? "" : "s")")
+        .accessibilityLabel("Downloads")
     }
 }

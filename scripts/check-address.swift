@@ -1,4 +1,5 @@
 // Runnable check for AddressInput. Run: ./scripts/check-address.sh
+import Foundation
 func expect(_ input: String, _ expected: String, engine: SearchEngine? = nil) {
     let got = AddressInput.url(for: input, engine: engine)?.absoluteString ?? "nil"
     precondition(got == expected, "\(input): expected \(expected), got \(got)")
@@ -25,7 +26,39 @@ func expect(_ input: String, _ expected: String, engine: SearchEngine? = nil) {
         expect("swift concurrency", "https://www.bing.com/search?q=swift%20concurrency", engine: .bing)
         expect("swift concurrency", "https://www.ecosia.org/search?q=swift%20concurrency", engine: .ecosia)
         expect("swift concurrency", "https://kagi.com/search?q=swift%20concurrency", engine: .kagi)
+        // Keyword searches pick the site; an unknown first word is a normal search.
+        expect("yt lo-fi beats", "https://www.youtube.com/results?search_query=lo-fi%20beats")
+        expect("w Santos Dumont", "https://pt.wikipedia.org/w/index.php?search=Santos%20Dumont")
+        expect("gh a&b", "https://github.com/search?q=a%26b")
+        expect("zz top", "https://www.google.com/search?q=zz%20top")
+        // Tracking parameters go, real ones stay.
+        precondition(AddressInput.cleaned(URL(string: "https://a.com/p?id=7&utm_source=x&fbclid=1")!)?.absoluteString == "https://a.com/p?id=7")
+        precondition(AddressInput.cleaned(URL(string: "https://a.com/p?utm_medium=y")!)?.absoluteString == "https://a.com/p")
+        precondition(AddressInput.cleaned(URL(string: "https://a.com/p?q=1")!) == nil)
         precondition(AddressInput.url(for: "   ") == nil)
-        print("address checks passed")
+        precondition(AddressInput.teamsRecoveryURL(for: URL(string: "https://teams.microsoft.com/v2/unsupported-browser#isMac=true&env=work")!)?.absoluteString == "https://teams.microsoft.com/v2/")
+        for raw in ["https://teams.microsoft.com/l/meetup-join/123?context=abc",
+                    "https://teams.microsoft.com/v2/?meeting=123", "https://teams.microsoft.com.evil.test/v2/unsupported-browser",
+                    "http://teams.microsoft.com/v2/unsupported-browser", "https://login.microsoftonline.com/v2/unsupported-browser"] {
+            precondition(AddressInput.teamsRecoveryURL(for: URL(string: raw)!) == nil)
+        }
+        // Command field ranking: word starts only, host beats title, buried URL text doesn't count.
+        let yt = URL(string: "https://www.youtube.com/watch?v=abc")!
+        precondition(CommandRanking.score("you", title: "Lo-fi beats", url: yt) == 100)
+        precondition(CommandRanking.score("lo-fi", title: "Lo-fi beats", url: yt) == 50)
+        precondition(CommandRanking.score("eats", title: "Lo-fi beats", url: yt) == nil)
+        precondition(CommandRanking.score("beats", title: "Lo-fi beats", url: yt) == 50)
+        precondition(CommandRanking.score("watch", title: "Lo-fi beats", url: yt) == nil)
+        precondition(CommandRanking.score("a", title: "Example Domain", url: URL(string: "https://example.com/a")) == nil)
+        precondition(CommandRanking.score("docs", title: "Home", url: URL(string: "https://docs.google.com")) == 100)
+        precondition(CommandRanking.score("google", title: "Home", url: URL(string: "https://docs.google.com")) == 40)
+        precondition(CommandRanking.score("  ", title: "x", url: nil) == nil)
+        // Google's chrome-client format: one site suggestion, query echo removed.
+        let google = Data(#"["youtu",["youtube","https://www.youtube.com/","https://m.youtube.com/","youtu"],["","YouTube","",""],[],{"google:suggesttype":["QUERY","NAVIGATION","NAVIGATION","QUERY"]}]"#.utf8)
+        let parsed = SearchSuggestions.parse(google, query: "youtu")
+        precondition(parsed == [.init(text: "youtube"), .init(text: "https://www.youtube.com/", url: URL(string: "https://www.youtube.com/"), title: "YouTube")])
+        precondition(SearchSuggestions.parse(Data(#"["a",["ab","ac"]]"#.utf8), query: "a").map(\.text) == ["ab", "ac"])
+        precondition(SearchSuggestions.parse(Data("junk".utf8), query: "a").isEmpty)
+        print("address checks passed (including Teams recovery and untouched meeting/auth URLs)")
     }
 }

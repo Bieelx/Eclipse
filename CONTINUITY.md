@@ -1,195 +1,351 @@
-# Personal WebKit Browser — Agent Handoff
+# Eclipse — leia primeiro para continuar
 
-Last updated: 2026-10-12 (Claude Code session, MVP built).
+Atualizado em **13/10/2026**. Este arquivo é o ponto de entrada técnico para qualquer pessoa que retome o projeto.
 
-## Current state — read this first
+## 1. Comece aqui
 
-Last session (Claude Code, 2026-10-12) built the **Phase 1 MVP** in the `Browser` target. Apple Passwords stays **unresolved** (user: “Avançar no MVP; manter Senhas pendente”; later: “se travar na parte das senhas, siga em frente”). No private APIs.
+1. Leia este documento inteiro e depois o [README](README.md).
+2. Confira `git status --short` e o diff dos arquivos envolvidos no pedido atual.
+3. Leia os modelos, os consumidores e os checks relevantes antes de editar.
+4. Preserve mudanças existentes. O workspace contém várias alterações funcionais ainda não commitadas.
+5. Faça a menor mudança que resolve a causa e valide o fluxo afetado.
+6. Atualize este guia com resultado, evidência, limitações e próximo passo concreto.
 
-The user asked for subagents: work was split across parallel subagents in git worktrees (`.claude/worktrees/`, gitignored), merged into `main` after build checks.
+Não interprete itens de documentos antigos como tarefas atuais sem conferir o código. Histórico, favoritos, busca na página, split view, extensões e cofre próprio já existem.
 
-### Browser target (`Browser/`, synchronized folder — new files need no pbxproj edit)
-- `BrowserApp.swift`: single `Window` scene, hidden title bar, menus/shortcuts (see README).
-- `Model/BrowserStore.swift`: Spaces, selection, tabs, pins, Space delete (removes data store after release, with retry), recently-closed stack, idle unloading (30 min, skips media/capture), debounced JSON save via `withObservationTracking`, save on quit.
-- `Model/BrowserTab.swift`: observable tab; WKWebView created lazily (`loadedWebView`) and `unload()`ed to free its process. KVO for title/url/loading/progress/back/forward.
-- `Model/Space.swift`: per-Space `WKWebsiteDataStore(forIdentifier:)` (isolated cookies/logins).
-- `Model/WebViewDelegate.swift`: popups → tabs, ⌘/middle-click → background tab, sheet-based JS dialogs/file picker (hidden tabs get defaults), downloads to ~/Downloads, crash handling.
-- `Model/Session.swift` (pure structs + `SessionFile`), `Session+Live.swift` (bridges). Unreadable session is moved aside as `session.unreadable-<ts>.json`, never overwritten.
-- `Model/AddressInput.swift`: text → URL or Google search. Check: `scripts/check-address.sh`.
-- `Model/Favicons.swift`: favicon fetch after load, memory + `~/Library/Caches/Browser/favicons` cache; lazy tabs read cache only.
-- `Model/ZenImport.swift`, `BrowserStore+ZenImport.swift`: File > Import from Zen… (Spaces/Essentials/pins/open tabs, append-only). Check: `scripts/check-zen.sh`. See `docs/zen-migration.md`.
-- `Views/`: `BrowserWindow` (sidebar + rounded content panel, focus mode, floating command field, resize handle with persisted width), `Sidebar` (nav buttons, command field, pinned tiles, tab list, Space bar, trackpad swipe between Spaces, drag-to-pin), `CommandField` (address/search/open-tab switcher, glassEffect).
+## 2. O que temos hoje
 
-### Verified
-- `./scripts/build.sh` BUILD SUCCEEDED; both check scripts pass.
-- Launch smoke (seeded session.json): selected tab loaded lazily and its real title was persisted; unselected pinned tab created no web view. Corrupt session was set aside.
-- **Not verified by hand** (no screen-recording/accessibility permission for agents): visual look, glass, drag & drop, swipe, focus behavior, dialogs. User must try these.
+**Eclipse** é um navegador pessoal nativo de macOS. Usa Swift, SwiftUI, AppKit e o WebKit do sistema. Não é um projeto Go, apesar do contexto do editor poder exibir ferramentas Go.
 
-### Sidebar sections
-Essentials (wide tiles, 1–4 per row) → pinned folders (collapsible) → pinned rows → divider → New Tab → regular tabs, in one List. Session keys `essentials`/`folders` are optional so older files load. Zen import keeps Essentials and folders (nested folders merged into top-level).
+| Item | Estado |
+|---|---|
+| Aplicativo | `Eclipse.app` |
+| Projeto / scheme principal | `Browser.xcodeproj` / `Browser` |
+| Bundle identifier principal | `local.browser.Browser` |
+| Versão configurada | `4.0` |
+| Swift / deployment target | `6.0` / macOS `26.0` |
+| Ambiente observado nesta revisão | macOS `27.0.1` (`26A434`), Xcode `27.0` (`27A266a`) |
+| Runtime macOS 26 | Ainda não validado |
+| Remoto Git | Nenhum remoto retornado por `git remote -v` nesta revisão |
+| Distribuição | Script de DMG local; notarização não estabelecida |
 
-### Visual pass (after inspiracao/ references)
-- `Views/Theme.swift`: measurements, Space gradient, `RowPlate` (selected/hover plate with hairline), `GlassCircleButton`.
-- Frosted window + Space gradient; round glass buttons (sidebar toggle, back/forward/reload, Space menu, downloads); Space dots in glass capsule; address pill shows host + site-settings button (`SiteSettingsPopover`: secure badge, camera/mic per host, zoom per host, clear site data); `DownloadsPopover`.
-- ⌘T opens a blank "New Tab" with centered glass search field. Sidebar address is plain text until clicked (avoids auto-focus stealing).
-- Focus mode: mouse at left edge reveals floating sidebar.
-- **UI review tool**: `./scripts/snapshot.sh out.png [session.json] [delay]` renders the Debug app with a throwaway session (`BROWSER_SESSION`, `BROWSER_SNAPSHOT`) and saves the window to PNG without screen-recording permission. Glass/materials do NOT render in it; layout and web content do. Fixture: `scripts/fixtures/ui-session.json`.
+A fase inicial entregou sidebar, abas, Spaces e restauração. O código atual acrescenta biblioteca, ferramentas de página, extensões, senhas próprias, mídia, temas e janelas privadas. A prioridade é validar e estabilizar esses fluxos.
 
-### Window chrome, swipe, login (2026-10-12, later)
-- Empty unified `NSToolbar` (set in `TrafficLights`) gives native title-area metrics: traffic lights at (19,19). Only the top row aligns to them (`store.windowControls`); user asked to keep sidebar content at the old 8pt margins / 34pt rows. Content panel = `Theme.panelShape` (ConcentricRectangle with the window).
-- Space swipe = `SpacePager` + `SpaceSwipe` (axis lock, finger-following with neighbours, distance+velocity settle, momentum swallowed). Testable with `BROWSER_SWIPE=<dx> ./scripts/snapshot.sh …` (+ = fingers left).
-- Login: UA = Safari's (`applicationNameForUserAgent = "Version/<Safari major.minor> Safari/605.1.15"`). Teams/Google show normal sign-in pages in snapshots; real sign-in still needs a manual test. Popups only from user clicks (Safari-like); closing a popup reselects its opener. External app schemes ask via sheet. Quarantine on downloads, HTTPS upgrade, owner-only session/favicons, inspector Debug-only.
+## 3. Escopo desta revisão documental
 
-## User requirements and approved direction
+- README refeito em português com inventário e instruções de uso.
+- Guia de continuidade consolidado, removendo contradições entre fases antigas e estado atual.
+- Pastas de ferramentas e `inspiracao/` ignoradas pelo Git e ocultas no workspace do VS Code.
+- Quatro imagens de `inspiracao/` retiradas do índice Git com `git rm --cached`; cópias locais preservadas.
+- Versões anteriores de README e deste guia preservadas em `.local/documentation-backups/`, fora do Git.
+- Nenhuma implementação Swift alterada nesta revisão.
 
-- Speak Portuguese, tersely and clearly. Code and comments in English; documentation currently uses English.
-- Personal macOS browser: Swift + SwiftUI, Xcode project, minimum macOS 26, system WKWebView.
-- Use public native Liquid Glass APIs such as glassEffect in the actual browser interface. The Phase 0 diagnostic app is plain SwiftUI and does not represent the finished design.
-- Native Apple polish, Arc-like organization, independent visual identity. No copied app marks or icons.
-- Sidebar must be resizable; persist its width.
-- Address/search field must be **inside the sidebar**, following reference 19.02.17. Cmd+T/Cmd+L integrate with that field. Define focus behavior when sidebar is hidden.
-- MVP: vertical tabs, pinned tabs at top, Spaces, shortcut or gesture switching, URL/search/open-tab command field, back/forward/reload/loading, focus shortcut, session save/restore.
-- User also wants migration of “everything” from Zen. Inventory categories and confirm feasibility before promising completeness: bookmarks, history, open/pinned tabs, Spaces, settings, passwords, cookies/sessions, extensions. Do not imply all can transfer. Zen profile has NOT been accessed.
-- Phase 2 only after stable MVP: split view, automatic old-tab archival, mini external-link window, general WKWebExtension support.
-- Small Git commits per functional step; run xcodebuild after code changes and fix compile errors before continuing.
-- Prioritize UI responsiveness and low memory; measure WebKit subprocesses, not just app RSS. Lazy session restoration is planned; no memory-management implementation exists yet.
-- Keep this handoff current before context exhaustion.
+Ocultação significa organização local e exclusão de novos commits. Não remove arquivos do disco nem do histórico. O recurso de resumo do navegador continua no código; ocultar ferramentas de desenvolvimento não equivale a desativar funcionalidades do produto.
 
-## Environment
+## 4. Arquitetura e fluxo principal
 
-Workspace: `/Users/bieelx/Dev/browser`.
-
-- Host actually reports macOS **27.0.1**, build **26A434**, Apple Silicon. Do not call this a macOS 26 runtime test.
-- Initially Command Line Tools only. User installed Xcode during this session.
-- Active developer directory: `/Applications/Xcode.app/Contents/Developer`.
-- Xcode **27.0**, build **27A266a**, bundled macOS SDK 27.0.
-- Target deployment version is **26.0**. A genuine macOS 26 runtime remains untested.
-- Existing CLT SDK: `/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`. Earlier swiftc compilation against that path succeeded. Trying to use this SDK with Xcode 27 failed lookup/deserialization; do not keep trying to force an unregistered SDK.
-- Shell PATH is broken for normal commands: it was `/Users/bieelx/Users/bieelx/Programação/SDK/flutter`. Use absolute binaries or a per-command PATH. Do not rewrite user's global shell configuration.
-- `rg` not found. Use `/usr/bin/grep`, `/usr/bin/find`, `/bin/ls` when needed.
-- Python available at `/opt/homebrew/bin/python3` and `/usr/local/bin/python3`.
-- Skill read: `/Users/bieelx/.agents/skills/apple-design/SKILL.md`. User was told this. Main applicable guidance: system typography, restrained materials, interruptible motion, reduced-motion/transparency support. It is a web-oriented skill; adapt principles to native APIs.
-- Subagents authorized by the user on 2026-10-12.
-
-## Repository and files
-
-Git was initialized locally. No remote configured or publishing attempted.
-
-Commits before handoff finalization:
-- `c6ff9f1` — docs: record browser requirements and visual references
-- `994f77b` — feat: add public API password compatibility probe
-
-Check `git log` for the launcher fix and handoff commits created after this document was drafted.
-
-Files:
-- `Browser.xcodeproj/project.pbxproj`: manually created Xcode project, currently **only PasswordProbe target**.
-- `Browser.xcodeproj/xcshareddata/xcschemes/PasswordProbe.xcscheme`: shared scheme.
-- `PasswordProbe/PasswordProbeApp.swift`: SwiftUI diagnostic app, WKWebView, WKWebExtension loading/delegates, public AuthenticationServices checks.
-- `PasswordProbe/Info.plist`: ad-hoc diagnostic app metadata, local networking enabled for fixture.
-- `PasswordProbe/Fixtures/index.html`: localhost username/password/OTP form and manual disposable WebAuthn actions. CSP blocks form submission and external connections. No input values logged.
-- `scripts/build-probe.sh`: normal xcodebuild, optional explicit `--clt` fallback. Normal build is authoritative now Xcode is installed.
-- `scripts/check-probe.py`: standard-library Python loopback server + actual app smoke runner. Default app is `build/DerivedData/Build/Products/Debug/PasswordProbe.app`.
-- `docs/phase-0-passwords.md`: detailed findings, limitations, citations, reproduction steps.
-- `docs/evidence/`: diagnostic output and build logs. Not every test is a positive result; see below.
-- `README.md`: current milestone and commands.
-- `.gitignore`: ignores `.local/`, build artifacts, Xcode user data, .DS_Store.
-- `inspiracao/`: four original PNGs, all viewed, committed.
-
-## Latest build and test facts
-
-Run from repository root:
-
-```sh
-./scripts/build-probe.sh
-/opt/homebrew/bin/python3 scripts/check-probe.py
-/opt/homebrew/bin/python3 scripts/check-probe.py --credential-requests
-/opt/homebrew/bin/python3 scripts/check-probe.py --webauthn-request
-/opt/homebrew/bin/python3 scripts/check-probe.py --extension .local/icloud-passwords
+```text
+BrowserApp → BrowserRoot → BrowserWindow / Sidebar / LibrarySidebar
+                   ↓
+              BrowserStore
+                   ↓
+          Space → BrowserTab → WKWebView
+                   ↓                ↓
+          Session + SessionFile   WebViewDelegate
+                   ↓                ↓
+             SecureStorage      permissões, downloads e navegação
 ```
 
-- **Latest xcodebuild: BUILD SUCCEEDED.** `docs/evidence/xcodebuild.txt` contains output. Nonfatal traditional-headermap warning remains; can set ALWAYS_SEARCH_USER_PATHS=NO during a future relevant project edit.
-- Project and Info.plist previously passed `plutil -lint`.
-- Baseline actual WKWebView navigation and availability-query smoke test passed.
-- An explicit native app-password request returned `com.apple.AuthenticationServices.AuthorizationError` **1004** (failed). No credential was returned; do not claim the code alone identifies the cause.
-- Public browser passkey authorization initially was `notDetermined` (2), returned `authorized` (0), and was 0 on a subsequent run of that build. A later re-signed/launched build again reported 2. Do not assume authorization persists across build/signing changes.
-- Availability result on localhost: secureContext=true, PublicKeyCredential present, platformAuthenticator=false, conditionalMediation=false. False availability is not proof of an entitlement-specific failure.
-- **Latest request-level WebAuthn check completed** after launcher fix: `NotAllowedError: The document is not focused.` This does not test an actual focused-user authentication flow and is NOT evidence of an entitlement denial.
-- No completed password AutoFill, TOTP AutoFill, passkey registration or authenticated server login has been demonstrated. Manual focused tests and macOS 26 validation remain pending.
+### Entrada e janelas
 
-### Smoke launcher bug and fix
+`Browser/BrowserApp.swift` define a janela principal, janelas privadas, configurações, extensões, menus e atalhos. URLs HTTP/HTTPS externas abrem na Space ativa. `FocusedValues.browserStore` direciona comandos para a janela focada.
 
-Directly executing the app binary from Python worked in some earlier runs, then left the process in the AppKit event loop without creating a window. No PROBE log lines appeared and the 30-second watchdog timed out. Process sampling showed an idle main run loop, not proof of an extension deadlock.
+A janela principal usa uma cena `Window`. Janelas privadas usam `WindowGroup` e um `BrowserStore.makePrivate()`. Múltiplas janelas normais ainda não são um recurso entregue.
 
-Changes made and built successfully:
-- Give WindowGroup stable ID `password-probe`.
-- Set `.defaultLaunchBehavior(.presented)` and `.restorationBehavior(.disabled)` for this diagnostic scene.
-- Launch checks through `/usr/bin/open -n -W --stdout <temp> --stderr <temp> <app> --args --smoke …` instead of executing the Mach-O directly.
-- Read the app's diagnostic output from the temporary stdout file.
+### Estado e navegação
 
-The **latest LaunchServices-based run succeeded** and produced the focused-document WebAuthn error above. Logs now report **Launcher exit**, not app exit: `open` does not propagate the application's exit status. The runner also asserts the structured navigation/availability summary. It does not equate a passing harness with functioning credentials.
+- `BrowserStore.swift`: Spaces, seleção, inserção e fechamento, pins, restauração, biblioteca, split e descarregamento.
+- `BrowserTab.swift`: estado observável de aba; criação lazy do WKWebView; observação de URL, título, progresso e navegação.
+- `Space.swift`: organização das abas e `WKWebsiteDataStore(forIdentifier:)` separado por Space.
+- `WebViewDelegate.swift`: popups, novas abas, diálogos, arquivos, downloads, permissões e falhas do processo web.
+- `AddressInput.swift`: interpretação de URL/busca, palavras-chave e limpeza de parâmetros.
+- `Session.swift`: estruturas persistidas e `SessionFile`; `Session+Live.swift`: conversão entre persistência e objetos vivos.
 
-The request test still lacks guaranteed focus; do not spend time presenting its NotAllowedError as a Passwords platform restriction. Interactive focus/Touch ID testing can be done later.
+Restaurar uma sessão não deve carregar todas as páginas. Preserve carregamento lazy e não acesse uma propriedade que crie WKWebView apenas para consultar estado.
 
-## Extension findings
+### Interface
 
-### Chrome edition — genuinely tested
+- `BrowserWindow.swift`: composição da janela, painel de conteúdo, sidebar e split.
+- `Sidebar.swift`: Essentials, pins, pastas, abas, Spaces, gestos e arraste.
+- `CommandField.swift`: endereço, busca e sugestões.
+- `LibrarySidebar.swift` e `LibraryPanes.swift`: navegação e painéis da biblioteca.
+- `SettingsView.swift` e `PasswordsSettingsView.swift`: configurações gerais e cofre.
+- `SiteSettingsPopover.swift`: permissões e aparência do site.
+- `DownloadsPopover.swift`, `MiniPlayer.swift`, `PageOverlays.swift`: downloads, mídia e ferramentas sobre a página.
+- `Theme.swift`: medidas, materiais e movimento compartilhados.
 
-Official Apple Chrome Web Store extension:
-- ID `pejdijmoenmkgeppbflobdenhhabjlaj`
-- Version **3.4.0**, manifest v3 service worker.
-- Download: `https://clients2.google.com/service/update2/crx?response=redirect&prodversion=140.0.0.0&acceptformat=crx3&x=id%3Dpejdijmoenmkgeppbflobdenhhabjlaj%26installsource%3Dondemand%26uc`
-- CRX at `.local/icloud-passwords.crx`; extracted unmodified files at `.local/icloud-passwords/`.
-- SHA-256 `610ddd342cab1f66c317da9a24206839829a7ba10376afbb21c94781c3d84f26`.
+A sidebar contém o endereço. O modo foco permite ocultá-la. O histórico anterior registra uma otimização de animação: manter largura da página durante a transição e redimensionar ao concluir, evitando reflow a cada frame. Preserve esse comportamento ao alterar a biblioteca.
 
-Actual outcomes:
-- WKWebExtension parsed the extension.
-- WKWebExtensionController loaded the context.
-- Background failed at `chrome.webNavigation.onHistoryStateUpdated.addListener` because that event property was undefined in the tested runtime.
-- No native-messaging delegate call occurred.
-- Preserved evidence: **`docs/evidence/extension-chrome.txt`**. Prefer this over extension-smoke.txt, which was overwritten by a later Firefox startup timeout.
+### Serviços por área
 
-Static extension-code inspection shows `nativeMessaging` and `connectNative("com.apple.passwordmanager")`. WebKit's public native-messaging delegate can receive connection requests, but loading unpacked resources does not automatically connect to Apple's helper. No documented Apple helper adapter was implemented. The probe intentionally returns its own error if a native connection is reached; that is not an Apple rejection.
+| Área | Arquivos em `Browser/Model/` |
+|---|---|
+| Biblioteca | `History.swift` |
+| Importação | `ZenImport.swift`, `BrowserStore+ZenImport.swift`, `Importers.swift` |
+| Criptografia e sessão | `SecureStorage.swift`, `Session.swift`, `Session+Live.swift`, `SessionCookies.swift` |
+| Senhas e TOTP | `Passwords.swift`, `OneTimeCodes.swift` |
+| Preferências e idioma | `BrowserSettings.swift`, `BrowserLanguage.swift` |
+| Sites e privacidade | `SitePermissions.swift`, `TrackerBlocker.swift`, `EncryptedDNS.swift`, `WebNotifications.swift` |
+| Estilos | `ElementZapper.swift`, `SiteThemes.swift` |
+| Páginas | `PageTools.swift`, `Translator.swift`, `PageAssistant.swift` |
+| Mídia | `PopOutPlayer.swift`, `NowPlaying.swift` |
+| Ícones e avatares | `Favicons.swift`, `SpaceAvatars.swift` |
+| Extensões | `Extensions.swift`, `ExtensionInstaller.swift`, `ExtensionAdapters.swift` |
 
-No vendor code was patched, no private APIs called, no system helper launched, no browser identity spoofed. Downloaded vendor resources are ignored by Git.
+`Browser/Localizable.xcstrings` contém traduções. `Browser/Resources/` inclui regras de rastreadores e temas. A pasta Browser é sincronizada pelo projeto Xcode; confira essa configuração antes de adicionar referências manuais no pbxproj.
 
-### Firefox edition — downloaded, NOT successfully tested
+## 5. Dados: o que preservar
 
-Official Apple-published Mozilla addon:
-- Metadata: `https://addons.mozilla.org/api/v5/addons/addon/icloud-passwords/`
-- Download: `https://addons.mozilla.org/firefox/downloads/file/4747750/icloud_passwords-3.3.0.xpi`
-- Version **3.3.0**, manifest v3, background script rather than service worker.
-- SHA-256 verified against Mozilla metadata: `9f89fbfb0b052453437c6eec8940c62314a9fc24fd31bffcbcfcfb66c106e933`.
-- Files: `.local/icloud-passwords-firefox.xpi`, `.local/icloud-passwords-firefox/`.
-- Attempted runtime check hit the direct-launch/no-window issue before logging anything. **No compatibility conclusion can be drawn.** Can rerun with fixed launcher if useful, but user has authorized MVP with Passwords pending.
+Diretório principal: `~/Library/Application Support/Browser/`. Debug normal e Release usam os mesmos dados.
 
-## Public API research conclusions
+- `session.json`: abas, Spaces e layout; apesar do nome, protegido por `SecureStorage` em execução normal.
+- `History.bin`, `Bookmarks.bin`, `Archive.bin`: biblioteca. Limites atuais: 20.000 entradas de histórico e 500 arquivadas.
+- `Passwords.bin`: cofre próprio e preferências relacionadas.
+- `SitePermissions.bin`, `RemovedElements.bin`: permissões e estilos persistidos.
+- `SessionCookies/`: espelhos para restauração de cookies.
+- `Icons/`: ícones persistentes; não substituir por cache descartável sem avaliar perda de ícones em abas lazy.
+- `extensions.json` e `Extensions/`: registros e recursos de extensões, sem a criptografia de `SecureStorage`.
+- UserDefaults: preferências de interface e configuração.
+- WebKit: cookies, cache e armazenamento próprios, separados pelos identificadores de Space.
 
-Full sources and nuance are in `docs/phase-0-passwords.md`.
+`SecureStorage` usa AES-256-GCM com chave no Keychain, serviço `Eclipse Safe Storage`. Conteúdo legado pode ser migrado ao formato selado. Negação de acesso ao Keychain não deve resultar em sobrescrever dados com uma sessão vazia.
 
-- Public WKWebExtension APIs exist on macOS 15.4+, including browser-side native-messaging delegates.
-- WKWebView supports WebAuthn; API availability is separate from authorized, successful passkey use.
-- Associated-domain route: `com.apple.developer.associated-domains` with webcredentials + website association is for an app's associated services, not arbitrary websites.
-- `com.apple.developer.web-browser.public-key-credential`: Apple's documented managed capability for arbitrary relying-party browser requests. Documentation says an organization's Account Holder must request it and Apple reviews it. Ad-hoc insertion is not approval.
-- `ASAuthorizationController.performAutoFillAssistedRequests()` is explicitly **unavailable on macOS** in the SDK header; iOS examples cannot be applied unchanged.
-- AppKit NSTextContentType username/password/oneTimeCode and HTML autocomplete are public semantic hints. Their existence is not evidence of full Apple Passwords support in arbitrary WKWebView tabs.
-- Credential-provider extensions supply a manager's own credentials; they are not an API for reading Apple's entire vault or TOTP seeds.
-- ASWebAuthenticationSession uses a compatible default browser or Safari on macOS, not the current arbitrary WKWebView tab.
-- No public general-purpose vault/TOTP-seed reader was identified. Do not copy secrets into JSON persistence.
-- Apple page titled “Password use in web browsers” currently discusses WebAuthn/public-key types; do not infer generic password AutoFill from its title.
+O carregador de sessão preserva arquivo ilegível com nome `session.unreadable-<timestamp>.json`. Antes de editar migrações, percorra esse fluxo junto de `SecureStorage` e dos consumidores.
 
-## Visual reference review (already completed — do not repeat unnecessarily)
+`BROWSER_SESSION` é uma substituição Debug para testes: aponta para outro arquivo, usa armazenamento sem criptografia e evita Keychain nesse caminho. Use fixtures sintéticas. Não presuma que isso isola automaticamente toda preferência do sistema ou todo serviço compartilhado.
 
-All four PNGs were opened before any code.
-- 18.57.02: wide left sidebar, traffic lights, two pinned icon tiles, folder/archive row, separator, Add Tab, vertical favicon/title rows. Rounded translucent selected row. Avatar, three-dot Space indicator and utility button at bottom. Rounded content panel and pill address field.
-- 19.00.48: anchored site-settings popover, blue/gray glass, fine bright outline, large radii, grouped rows, icons/labels left and switches right. These controls are references, not added MVP requirements.
-- 19.01.08 and 19.02.17: near-identical new-tab views; navigation and pill address field inside sidebar, pinned tile, folder/tabs, bottom Space dots. Dark content with centered search pill. Rounded video overlay lower-right; behavior cannot be established from a still image.
-- Colors: blue/green/violet translucency, quiet shadows, ample spacing, system-like sans serif. Exact font/measurements and animation cannot be inferred.
-- Proposed independent identity: neutral native materials, restrained accent per Space, system font and symbols, original app mark, opaque legible web content. Short interruptible transitions respecting reduced motion/transparency.
+Não registrar senhas, sementes TOTP, cookies ou conteúdo privado nos logs. Não testar migração diretamente sobre o único perfil disponível. Backup dos arquivos cifrados depende também de acesso à chave.
 
-## Next actions
+## 6. Limites de segurança e plataforma
 
-1. User manual pass on the UI (glass appearance, light mode, hover/drag/swipe, popovers, peek sidebar); fix what they report (drag/drop paths flagged as risky: `.itemProvider` on rows vs `List.onMove`).
-2. Remaining MVP gaps: find in page (⌘F), history store (needed for Zen history import), per-site zoom persistence, download progress UI.
-3. Passwords: still pending. Options recorded in `docs/phase-0-passwords.md`. Optionally rerun Firefox iCloud extension with fixed launcher.
-4. Memory measurement with WebKit subprocesses (Activity Monitor/`footprint`), compare to Zen.
-5. Phase 2 only after MVP is stable: split view, auto-archive (lastActive exists), mini window for external links (needs http/https URL handler registration), WKWebExtension support.
+### Cofre próprio versus Senhas da Apple
+
+São fluxos diferentes. `Passwords.swift` implementa cofre próprio com importação CSV, preenchimento e salvar/atualizar. `OneTimeCodes.swift` implementa códigos de verificação. O histórico relata teste do menu de preenchimento numa página local; o check automatizado cobre parsing, host matching e TOTP, não todos os fluxos de autenticação.
+
+Integração com Senhas da Apple e passkeys salvas no Mac foi abandonada em 2026-10-14. Tentativas: `ASAuthorizationPasswordProvider` (erro 1004; só domínios associados ao app), entitlement de passkeys para navegadores (exige conta de organização aprovada pela Apple), extensão Senhas do iCloud via native messaging (o macOS mata o `PasswordManagerBrowserExtensionHelper` com SIGKILL quando não é lançado por navegador aprovado, inclusive de um shell) e campos nativos AppKit com `contentType` (AutoFill do sistema não ofereceu as contas). O código desses experimentos, o target `PasswordProbe` e a documentação foram removidos. Caminho suportado: cofre próprio com importação do CSV exportado pelo app Senhas.
+
+Passkeys (2026-10-16): em vez do entitlement, o Eclipse é o próprio autenticador. `Passkeys.swift` injeta um shim no mundo da página (todos os frames) que assume `navigator.credentials.create/get` com `publicKey` e fala com Swift por `WKScriptMessageHandlerWithReply`; Swift valida origem (https ou localhost) e RP ID, pede Touch ID/senha do Mac (`LAContext`), gera P-256 (CryptoKit) e guarda no keychain de login (service = RP ID, account = credential ID). `WebAuthn.swift` monta clientDataJSON, authenticatorData, COSE e attestationObject "none"; `scripts/check-passkeys.sh` cobre os formatos e a assinatura. Settings › Passkeys (aba própria, `PasskeysSettingsView.swift`) lista, detalha e apaga passkeys, e tem as opções "Usar passkeys do Eclipse" (desligado: o shim devolve o pedido ao WebKit via `FallbackError`) e "Sugerir nos campos de login". Antes do Touch ID aparecem folhas próprias para salvar ou escolher o passkey (`PasskeySheet`). Pedidos `conditional` ficam esperando em Swift; o menu de contas de `Passwords.swift` (mundo isolado, só frame principal) lista os passkeys daquela página e a escolha retoma o pedido. Clique do meio: no macOS 27 o WebKit informa `buttonNumber` 4 (máscara) em vez de 2; `WebViewDelegate.wantsBackgroundTab` aceita os dois, e links `target=_blank` também abrem em segundo plano. `BROWSER_MIDDLECLICK=1` no snapshot testa isso. Fluxo com Touch ID ainda precisa de teste manual num site real (ex.: webauthn.io).
+
+### Exceções e cobertura
+
+- O projeto usa hardened runtime em Release, mas não App Sandbox.
+- PiP usa a preferência privada `allowsPictureInPictureMediaPlayback`, com proteção por `responds(to:)` e fallback.
+- Transparência usa KVC privado `drawsBackground`, com guarda.
+- Essas exceções têm registro de aceitação anterior; não ampliar o uso de APIs privadas sem avaliar a necessidade.
+- Cifrar arquivos próprios não cifra todo o armazenamento mantido pelo WebKit.
+- Janelas privadas usam armazenamento web não persistente; verificação manual de todos os efeitos colaterais ainda está pendente.
+- DNS criptografado gera um perfil de sistema. Instalar esse perfil afeta o Mac, não apenas Eclipse.
+
+## 7. Migração e extensões
+
+### Migração
+
+`ZenImport.swift` lê estruturas Zen, incluindo formato comprimido, e converte Spaces, Essentials, pins, pastas e abas. `BrowserStore+ZenImport.swift` aplica o resultado. Importação adiciona Spaces com novos identificadores; repetir pode duplicar conteúdo.
+
+Só a URL atual é transferível como navegação comum. Não prometer restauração da pilha voltar/avançar, formulários ou sessão completa. Essentials globais podem ser replicadas por Space; pastas aninhadas são achatadas.
+
+`Importers.swift` acrescenta favoritos/histórico de outros navegadores, HTML e exportação/importação de Space. Credenciais CSV seguem o cofre próprio. Cookies, storage de Gecko e extensões não equivalem a uma migração completa de login.
+
+[docs/zen-migration.md](docs/zen-migration.md) é inventário histórico de uma inspeção real, com formatos e contagens daquela data. Afirmações como “não existe histórico” ou “o navegador não armazena senhas” ficaram desatualizadas. Use o código atual para decidir capacidade entregue.
+
+### Extensões
+
+`WKWebExtension` recebe recursos instalados por `ExtensionInstaller`, com adaptação de abas e Spaces. Compatibilidade deve ser comprovada por extensão e API; carregar o manifesto não garante funcionamento.
+
+Native messaging não é suportado; a extensão Senhas do iCloud não funciona aqui (ver seção 6).
+
+Compatibilidade (2026-10-14): o controlador de extensões usa o mesmo user agent Safari das abas (Bitwarden falhava ao detectar o navegador). `ExtensionManager.addCompatScript` grava `eclipse-compat.js` e um `eclipse-background.js` que o carrega antes do background original (service worker ou `background.scripts`; `background.page` não é coberto). Ele fornece substitutos inertes para `notifications`, `storage.managed` e eventos ausentes no WebKit. Com isso, Bitwarden (Chrome e Firefox) e 1Password (Chrome) iniciam o background; 1Password da Firefox Add-ons (usa `background.page`) não. Login e preenchimento nessas extensões ainda precisam de teste manual.
+
+## 8. Build e ambiente
+
+O PATH da sessão local não contém utilitários comuns. Use caminhos absolutos ou um PATH por comando. Não altere configuração global do shell para corrigir isso.
+
+```sh
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
+./scripts/build.sh
+./scripts/build.sh Release
+```
+
+Os scripts de build definem seu próprio PATH. `rg` não estava disponível nesta revisão; use `grep` e `find` quando necessário.
+
+Saídas:
+
+```text
+build/DerivedData/Build/Products/Debug/Eclipse.app
+build/DerivedData/Build/Products/Release/Eclipse.app
+dist/Eclipse-3.1.dmg
+```
+
+Não executar Debug normal e aplicativo instalado juntos. Prefira snapshot com sessão descartável para verificar interface.
+
+### Empacotamento
+
+`./scripts/build.sh dmg [versão]` compila Release (log em `build/package-build.log`), verifica a assinatura e gera `dist/Eclipse-<versão>.dmg`. Falha de build interrompe sem gerar pacote. Com versão, altera `MARKETING_VERSION` e incrementa `CURRENT_PROJECT_VERSION` no projeto antes. `make-dmg.sh` foi incorporado ao `build.sh`.
+
+## 9. Verificação por mudança
+
+| Mudança | Check existente |
+|---|---|
+| URL, busca, parâmetros | `./scripts/check-address.sh` |
+| Importador Zen | `./scripts/check-zen.sh` |
+| CSV, host matching e TOTP | `./scripts/check-passwords.sh` |
+| Criptografia | `./scripts/check-secure-storage.sh` |
+| Idioma e traduções | `./scripts/check-language.sh` após build |
+| Movimento | `./scripts/check-motion.sh` após build, sessão gráfica |
+| Remover elementos | `./scripts/check-zap.sh` após build; usa servidor localhost |
+| Interface | `./scripts/snapshot.sh /tmp/eclipse.png scripts/fixtures/ui-session.json` |
+| Memória | Ler `scripts/measure-memory.sh` antes de executar; incluir processos WebKit na análise |
+
+Para código Swift alterado, execute build e o check correspondente. Lógica nova não trivial precisa de uma verificação pequena que falhe se o comportamento quebrar. Não criar framework de testes para ajustes simples.
+
+Snapshots usam `Browser/Debug/Snapshot.swift`. Há hooks para biblioteca, split, busca, leitura, estilos, gestos e extensões; consulte comentários do script. Exemplos:
+
+```sh
+BROWSER_LIBRARY=settings:appearance ./scripts/snapshot.sh /tmp/eclipse-settings.png scripts/fixtures/ui-session.json
+BROWSER_SPLIT=1 ./scripts/snapshot.sh /tmp/eclipse-split.png scripts/fixtures/ui-session.json
+BROWSER_FIND=1 ./scripts/snapshot.sh /tmp/eclipse-find.png scripts/fixtures/ui-session.json
+```
+
+Materiais de vidro não aparecem fielmente em snapshots. Valide contraste, transparência e interação também na janela real.
+
+O aplicativo deve abrir pelo LaunchServices (`open`). Execução direta do binário já deixou o processo ativo sem janela.
+
+## 10. Evidência versus pendência
+
+### Registrado antes desta revisão, sem nova execução aqui
+
+- Builds Debug/Release concluídos e checks existentes aprovados no registro anterior.
+- Capturas de biblioteca, split, busca, leitura, transparência e estilos.
+- Teste local do menu de senhas.
+- Teste de entrega de URL HTTP pelo LaunchServices com sessão temporária.
+- Medição anterior de um redimensionamento de página ao abrir biblioteca após otimização.
+
+Esses registros ajudam a orientar investigação, mas não são uma validação nova de todo o workspace atual.
+
+### Ainda precisa de validação específica
+
+- Runtime macOS 26 real.
+- Tradução e resumo em execução real.
+- Notificações e geolocalização com permissões concedidas e negadas.
+- Impressão, PDF, capturas e arquivo web com páginas variadas.
+- Pausa/retomada de downloads e comportamento após falha.
+- Importações com cópias reais de perfis e exportação/importação de Space.
+- Isolamento e limpeza de janelas privadas no ciclo completo.
+- Drag/drop, swipe, foco, contraste e materiais em uso manual.
+- Distribuição assinada/notarizada, caso se torne objetivo.
+
+### Verificado nesta revisão documental
+
+Inspeção do código, scripts, configurações Xcode, status Git, ambiente instalado e documentação anterior. Nenhum build nem teste funcional do navegador foi executado: não houve mudança no código do aplicativo. As verificações finais abrangem links locais, JSON do workspace, regras de ignore, preservação das imagens e whitespace do diff.
+
+## 11. Ordem sugerida para continuar
+
+1. Escolher um fluxo pendente concreto conforme o próximo pedido; não adicionar outra grande leva de recursos antes de validar os existentes.
+2. Se o objetivo for distribuir, corrigir primeiro o empacotamento que pode usar build antigo.
+3. Se o objetivo for uso diário, testar sessão, isolamento entre Spaces, downloads e navegação privada.
+4. Se houver falha visual, reproduzir com fixture e conferir também a janela real.
+5. Retomar integração de credenciais como tarefa separada, preservando a distinção entre cofre próprio e serviços Apple.
+6. Medir memória incluindo processos WebKit; preservar carregamento lazy e exclusões de mídia/chamadas no descarregamento.
+7. Commitar apenas mudanças revisadas da tarefa; nunca incluir automaticamente todo o workspace.
+
+## 12. Convenções para próximas alterações
+
+- Comunicação e documentação geral em português; código, identificadores e comentários técnicos seguem o padrão existente em inglês.
+- Reutilizar helpers e APIs nativas antes de criar novas abstrações ou dependências.
+- Corrigir causa compartilhada e conferir todos os chamadores.
+- Preservar identidade visual nativa, sidebar com endereço e materiais legíveis.
+- Manter suporte a redução de movimento e transparência.
+- Não alterar dados reais para demonstrar um recurso.
+- Não declarar teste passado sem executá-lo ou identificar que se trata de registro histórico.
+- Licenças de terceiros acompanham os respectivos recursos; não inventar licença geral do projeto.
+
+Ao terminar uma tarefa, registrar aqui: arquivos alterados, comportamento entregue, comando executado e resultado, pendências e próximo passo. Remover informações superadas do estado atual, preservando evidências relevantes em documentação específica.
+
+## Atualizações de 2026-10-14
+
+- Miniplayer: capa, título/artista, transporte sempre visível e centralizado, Liquid Glass nativo com fallback para reduzir transparência. Snapshot de revisão: `build/player-preview/player.png` (cacheDisplay não reproduz toda a composição do vidro).
+- Assinatura Debug/Release: removido override ad hoc, usando Apple Development da equipe 85LQ36598Q. Nenhuma chave ou ACL existente foi apagada/afrouxada. Migração pode pedir autorização inicial; repetição em sessões reais ainda precisa ser observada.
+- Teams: recuperação restrita a `/v2/unsupported-browser` nos hosts oficiais, inclusive restauração. Nova navegação recebe no máximo uma recuperação por aba; links de reunião e autenticação permanecem intactos. Login real não foi validado.
+- Ajustes do site > personalização > Partes opacas: exceções por seletor ao tema/varredura automática, persistidas por host. Reaplicar transparência ao mesmo elemento remove a exceção e restaura seu estilo inline original.
+- Verificações: `check-address.sh`, `check-secure-storage.sh`, `check-transparency.sh` (WebKit real, persistência e reversão), builds Debug/Release e verificação codesign.
+- `make-dmg.sh` agora falha se a build falhar, evitando empacotar executável antigo. Artefato atualizado: `dist/Eclipse-1.0.dmg`. Aplicativo em `/Applications` não foi substituído.
+
+## Separador com Limpar tudo — 2026-10-14
+
+- `SpaceTabs` revela ação discreta com vassoura ao passar o mouse no separador. Foco de teclado e VoiceOver também revelam a ação.
+- Ao clicar, abas comuns deslizam 48 pontos para a direita e desaparecem em 240 ms. Reduzir movimento usa somente fade de 120 ms.
+- `closeUnpinnedTabs(in:matching:)` reutiliza `close(_:)` para descarregar páginas, limpar split/PiP e manter reabertura por ⌘⇧T. Atua somente nas abas capturadas no espaço original; novas abas, abas fixadas ou movidas durante a animação são preservadas.
+- Check executado: `bash scripts/check-sweep.sh`, com sessão descartável, cobrindo abas, pins, essenciais, pastas, outro espaço, split, descarregamento e reabertura.
+- Screenshot do usuário confirma o prompt do item `Eclipse Safe Storage`; a escolha “Permitir Sempre” deve ser feita pelo usuário na build assinada. Não alteramos nem removemos a chave existente.
+
+## Ajuste compacto do miniplayer — 2026-10-14
+
+- Estado recolhido com capa de 32 pt, título/artista e 10 pt de padding (52 pt de altura).
+- Hover ou foco de teclado expande progresso/transporte; VoiceOver mantém controles acessíveis. Mola sem bounce de 300 ms, interrompível. Reduzir movimento troca o estado sem animar dimensões.
+- Controles permanecem montados no tamanho final e são revelados por recorte, evitando deformação durante a expansão.
+- Vassoura de Limpar tudo menor, com traço de 1 pt e contorno sem detalhe interno.
+
+## Modo dev (F12) e barra superior — 2026-10-14
+
+- Menu **Develop**: F12 / ⌥⌘I alternam o Web Inspector nativo do WebKit (`DeveloperTools.swift`, API privada `_inspector` checada em runtime, com alerta de fallback). Console, seleção de elemento, fontes/depurador e recarregar sem cache.
+- Itens do menu habilitam por `isLoaded` (observado) ou inspetor destacado aberto; `webView` não é observado e deixava F12 desabilitado em aba nova.
+- `check-developer-tools.sh`: o check força `menuNeedsUpdate` antes do F12 sintético (SwiftUI só atualiza estado do menu ao abri-lo). Resultado: PASS.
+- Barra superior conforme referência do usuário: botões redondos 34 pt (ícone 14 pt), 6 pt entre eles, linha centrada nos semáforos sem sobra embaixo, 8 pt até a barra de endereço. Barra de endereço com altura igual aos botões, cantos em cápsula, 14/8 pt de padding.
+- Checks: build Debug, `check-developer-tools.sh`, `check-motion.sh`, `check-sweep.sh` — todos PASS. Snapshot não renderiza Liquid Glass; conferir na janela real. DMG não regenerado.
+- Visual do inspetor: acoplado vira cartão arredondado (12 pt, contínuo) com sombra leve, 6 pt das bordas do painel e sobrepondo 6 pt da página (`PageHost` em `DeveloperTools.swift`). Mantém a altura/largura que o WebKit define no eixo de acoplamento, senão o tamanho salvo encolheria a cada relayout. Janela separada: fundo fosco (`NSVisualEffectView`) com o mesmo cartão a 8 pt das bordas. O conteúdo interno do inspetor continua o da Apple.
+- Ajuda visual: `BROWSER_INSPECTOR_PREVIEW=docked|window` com `BROWSER_SESSION` abre example.com com o inspetor e mantém o app aberto.
+
+## Versão 2.0 — 2026-10-14
+
+- `MARKETING_VERSION` 2.0, build 2 (Debug e Release do target Browser). `make-dmg.sh` gerou `dist/Eclipse-2.0.dmg`, checksum válido, assinatura verificada. `/Applications` não substituído.
+- Barra superior: com Avançar visível a linha excedia a sidebar e deslocava toda a coluna. `TopBar` usa `ViewThatFits`: botões 34 pt → 28 pt → sem o botão da sidebar (fica no menu). Conferido em 268/236/200 pt com captura real. DMG 2.0 regerado.
+
+## Desempenho: Speedometer 3.1 — 2026-10-14
+
+- Usuário mediu 25,1 no Eclipse (M2). `scripts/check-speedometer.sh` (build Debug com `-O`, sessão descartável, `BROWSER_SPEEDOMETER`) mede o app; extensões entram copiando `extensions.json` + `Extensions/` para a pasta da sessão.
+- Resultados na mesma máquina (ruído alto, ±4): WKWebView puro 41,6 / 34,3 / 36,0; Eclipse sem extensões 36,4 / 37,5; sem bloqueador de rastreadores 38,3; só uBlock Origin Lite 37,0; só Senhas do iCloud 25,7; ambas 26,0.
+- Causa: extensão Senhas do iCloud injeta `content_script.js` de ~850 KB em todos os quadros (`all_frames`) e não funciona aqui (depende de native messaging, não suportado). O Eclipse sem ela empata com WKWebView puro.
+- Aviso adicionado na lista de extensões (`ExtensionManager.needsNativeApp`). Não desativamos a extensão do usuário automaticamente.
+
+## Versão 4.0 (build 6, inclui correções planejadas como 3.1.1) — 2026-10-14
+
+- **Seleção de texto no topo da página**: `.windowBackgroundDragBehavior(.enabled)` fazia cliques na página sob a barra de título transparente arrastarem a janela e o duplo clique dar zoom. Removido das duas cenas; as margens em volta da página continuam arrastando via `WindowDragGesture` em `BrowserWindow`. Subclasse de `WKWebView` com `mouseDownCanMoveWindow = false` não resolvia.
+- **⌘T**: `CommandMode.newTab` desfoca o painel (`NewTabOverlay`) e mostra o campo no centro; a aba só é criada no envio (aba em branco selecionada é reaproveitada). Esc ou clique fora cancela. `StartPage` virou um botão que abre o mesmo campo.
+- **Sugestões**: o campo de nova aba mostra favoritos e sites mais visitados antes de digitar; ao digitar, abas abertas, histórico/favoritos e sugestões do buscador.
+- Evidência: `scripts/check-titlebar.sh` (duplo clique sintético sob a barra de título + fluxo ⌘T). Com a janela inativa o macOS não entrega o clique à página e o check registra isso.
+
+## Bloqueador nativo concluído + biblioteca empurrando a página — 2026-10-16
+
+- Proteção (EasyList/EasyPrivacy, exceções, regras próprias, cosmético, atualizações) controlada só pela biblioteca → Proteção na sidebar expandida, popover do site e Ajustes > Privacidade. Escudo removido da `BottomBar`; `TrackerBlocker.protects` removido (sem uso). Detalhes em `docs/native-protection.md`.
+- Biblioteca deixou de sobrepor a página com um retângulo opaco: o slot da sidebar assume a largura expandida e `sidebarFootprint` a acompanha. `PageContainer` congela a largura durante a mola; ao encolher, a página é ancorada pela borda esquerda (empurrada pela sidebar), ao crescer pela direita; reflow único ao assentar. Alvo sem arredondamento evita salto de 0,5 pt.
+- `check-motion.sh` agora exige que abrir/fechar Configurações não gere larguras intermediárias (no máximo cauda sub-pixel) e que a página ganhe/devolva espaço.
+- Pastas: `FolderIconPicker.symbols` de 63 para 147 símbolos SF, todos validados com `NSImage(systemSymbolName:)` no macOS 27.
+- Checks: build Debug, `check-blocking.sh` PASS, `check-motion.sh` PASS 3×, snapshots da sidebar e de Proteção. Animação na janela real ainda deve ser conferida a olho (snapshot não mostra movimento).
+
+## Adblock reforçado, pastas, vassoura e PiP de reuniões — 2026-10-16
+
+- Terceira lista **uBlock Origin** (`Resources/blocking-ublock.json`, 19.558 regras: uAssets filters/privacy/badware/quick-fixes/unbreak + Peter Lowe), baixada em partes verificadas por SHA-256 e combinada (`BlockingFilter.parts`, `BlockingRules.combine`). `Settings.ublock` é opcional para decodificar ajustes antigos; cache antigo sem a lista usa a do bundle.
+- `BlockingRules.builtin`: bloqueia endpoints de anúncio do Outlook (AdsAggregate, MessageAdList, outlookads) e do YouTube (pagead, stats/ads, ptracking, ad_break). url-filter do WebKit não aceita `|`.
+- `Resources/blocking-scriptlets.js` (página, document start, todos os frames; só YouTube/Outlook): poda do agendamento de anúncios no YouTube, CSS cosmético, fallback que pula/acelera anúncio costurado e remove o aviso de bloqueador; CSS de anúncios do Outlook. Liberação via handler `eclipseShield` (lista uBlock ligada e site não liberado).
+- Checks: `check-blocking.sh` PASS, incluindo `check-scriptlets.swift` (JavaScriptCore), atualização real (`BROWSER_BLOCKING_UPDATE_CHECK=1`) e vídeo real do YouTube (`BROWSER_BLOCKING_YOUTUBE_CHECK=1`). Anúncio do Outlook não foi testado com conta real.
+- Pastas: ícone padrão em contorno 16 pt alinhado aos favicons, sem caixa de fundo; contador removido.
+- Limpar tudo: novo desenho da vassoura, que balança (keyframes) ao clicar; abas saem em cascata de cima para baixo (atraso 35 ms, máximo 8 passos), com deslize, desfoque e fade; reduzir movimento faz só fade. `check-sweep.sh` PASS.
+- PiP automático desativado para reuniões (`isMeetingSite`): trocar de aba não abre mais a mini-janela do Teams. Vídeos comuns seguem a preferência existente; o botão de PiP manual continua. `check-motion.sh` PASS.
+
+## Painel Proteção, pastas abertas, X do miniplayer e sugestões — 2026-10-16
+
+- `ProtectionPane` refeito no estilo Ajustes do Sistema: cabeçalho de status (escudo verde + interruptor geral + regras ativas), "Este site" com favicon e oferta de recarregar só depois de mudar, listas com ícones coloridos, atualização, sites permitidos (campo inline), Avançado (domínios, ocultar elemento, elementos ocultos). `PaneHeader` deixou de ser privado.
+- Pastas abertas no topo: pasta e conteúdo ficam num cartão arredondado contínuo (`FolderGroupEdge`/`FolderGroupBackground`, desenhado atrás da linha porque `listRowBackground` ignora cantos no macOS).
+- Miniplayer: X no canto ao passar o mouse; pausa e oculta até a aba tocar de novo (`NowPlaying.dismiss`, carência de 2 s). Sem check automatizado (precisa de áudio real).
+- Campo de comando/nova aba: sugestões do Google via `client=chrome` (UTF-8, idioma do sistema, inclui um site sugerido com título), mantidas enquanto se digita; `CommandRanking` só aceita início de palavra no título ou no host (texto no caminho/consulta não conta). Ordem: site mais provável (host começa com o texto) → até 5 sugestões → até 2 abas → até 3 favoritos/histórico. `check-address.sh` cobre ranking e parsing.
+- Checks executados: address, blocking, motion, sweep, language — PASS. Snapshots de Proteção e da pasta aberta conferidos.

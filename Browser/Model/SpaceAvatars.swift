@@ -3,15 +3,15 @@ import AppKit
 /// Optional photo per Space, kept as a small PNG next to the session (never inside session.json).
 enum SpaceAvatars {
     private static var folder: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appending(path: "Browser/Avatars", directoryHint: .isDirectory)
+        SessionFile.url.deletingLastPathComponent()
+            .appending(path: "Avatars", directoryHint: .isDirectory)
     }
 
     static func url(for id: UUID) -> URL { folder.appending(path: "\(id.uuidString).png") }
 
-    static func load(_ id: UUID) -> NSImage? { NSImage(contentsOf: url(for: id)) }
+    static func load(_ id: UUID) -> NSImage? { SecureStorage.read(url(for: id)).flatMap(NSImage.init(data:)) }
 
-    /// Center-crops to a square, downsizes to 128 px and stores it owner-only.
+    /// Center-crops to a square, downsizes to 128 px and stores it encrypted, owner-only.
     static func save(from source: URL, for id: UUID) -> NSImage? {
         guard let image = NSImage(contentsOf: source),
               let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
@@ -29,10 +29,7 @@ enum SpaceAvatars {
         NSGraphicsContext.restoreGraphicsState()
         guard let png = rep.representation(using: .png, properties: [:]) else { return nil }
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
-            try png.write(to: url(for: id), options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url(for: id).path)
+            try SecureStorage.write(png, to: url(for: id))
         } catch {
             NSLog("%@", "Saving Space photo failed: \(error)")
             return nil

@@ -137,7 +137,7 @@ Relevant files in the profile in use (sizes approximate):
   2. In the macOS **Passwords** app, use File → *Import Passwords* and choose that CSV.
   3. Securely delete the CSV.
 
-  The browser itself stores no passwords. Its Passwords integration is still unresolved (see `docs/phase-0-passwords.md`).
+  The browser itself stores no passwords. (Apple Passwords integration was later dropped: macOS reserves it for Apple-approved browsers.)
 - Note: the Apple iCloud Passwords Firefox extension is installed in Zen, so part of the vault may already be in Apple Passwords. Duplicates are possible on import.
 - TOTP: Firefox does not store TOTP seeds in `logins.json`. Nothing to migrate.
 

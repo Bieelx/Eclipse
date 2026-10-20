@@ -1,0 +1,29 @@
+{
+  "files.exclude": {
+    "**/.claude": true,
+    "**/.claude-flow": true,
+    "**/.codex": true,
+    "**/.agents": true,
+    "**/.cursor": true,
+    "**/.aider*": true,
+    "**/.continue": true,
+    "**/AGENTS.md": true,
+    "**/CLAUDE.md": true,
+    "**/GEMINI.md": true,
+    "**/.cursorrules": true,
+    "**/.cursorignore": true,
+    "**/.github/copilot-instructions.md": true,
+    "**/.local": true,
+    "**/inspiracao": true
+  },
+  "search.exclude": {
+    "**/.claude": true,
+    "**/.claude-flow": true,
+    "**/.codex": true,
+    "**/.agents": true,
+    "**/.cursor": true,
+    "**/.continue": true,
+    "**/.local": true,
+    "**/inspiracao": true
+  }
+}

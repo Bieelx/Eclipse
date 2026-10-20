@@ -1,39 +1,142 @@
 import SwiftUI
 import WebKit
 
+enum SettingsSection: String, CaseIterable, Identifiable {
+    case general, extensions, spaces, appearance, websites, passwords, passkeys, privacy
+    var id: String { rawValue }
+    var title: LocalizedStringKey {
+        switch self {
+        case .general: "General"
+        case .extensions: "Extensions"
+        case .spaces: "Spaces"
+        case .appearance: "Appearance"
+        case .websites: "Websites"
+        case .passwords: "Passwords"
+        case .passkeys: "Passkeys"
+        case .privacy: "Privacy & Security"
+        }
+    }
+    var subtitle: LocalizedStringKey {
+        switch self {
+        case .general: "Make Eclipse feel like home."
+        case .extensions: "Your favorite tools, one click away."
+        case .spaces: "A place for every part of your day."
+        case .appearance: "A little more you, in every window."
+        case .websites: "How pages behave, site by site."
+        case .passwords: "Your logins, encrypted on this Mac."
+        case .passkeys: "Sign in with Touch ID, no password needed."
+        case .privacy: "Browse with more control and peace of mind."
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .extensions: "puzzlepiece.extension"
+        case .spaces: "square.stack.3d.up"
+        case .appearance: "paintpalette"
+        case .websites: "globe"
+        case .passwords: "key"
+        case .passkeys: "person.badge.key"
+        case .privacy: "lock.shield"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .general: .blue
+        case .extensions: .orange
+        case .spaces: .indigo
+        case .appearance: .pink
+        case .websites: .teal
+        case .passwords: .gray
+        case .passkeys: .cyan
+        case .privacy: .green
+        }
+    }
+}
+
+extension SettingsSection {
+    /// The section's form, shared by the Settings window and the sidebar library.
+    @ViewBuilder var content: some View {
+        switch self {
+        case .general: GeneralSettingsView()
+        case .extensions: ExtensionsView()
+        case .spaces: SpacesSettingsView()
+        case .appearance: AppearanceSettingsView()
+        case .websites: WebsitesSettingsView()
+        case .passwords: PasswordsSettingsView()
+        case .passkeys: PasskeysSettingsView()
+        case .privacy: PrivacySettingsView()
+        }
+    }
+}
+
 struct SettingsView: View {
-    @Environment(BrowserStore.self) private var store
-    /// Reopens on the last tab used.
     @AppStorage("settings.tab") private var tab = "general"
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var selected: SettingsSection { SettingsSection(rawValue: tab) ?? .general }
 
     var body: some View {
-        TabView(selection: $tab) {
-            GeneralSettingsView()
-                .environment(store)
-                .tabItem {
-                    Label("General", systemImage: "gearshape")
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Eclipse").font(.title2.bold())
+                    Text("Settings").foregroundStyle(.secondary)
                 }
-                .tag("general")
-            SpacesSettingsView()
-                .environment(store)
-                .tabItem {
-                    Label("Spaces", systemImage: "square.stack")
+                .padding(.horizontal, 12)
+                VStack(spacing: 4) {
+                    ForEach(SettingsSection.allCases) { section in
+                        Button { tab = section.rawValue } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: section.symbol)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(section.color)
+                                    .frame(width: 28, height: 28)
+                                    .background(section.color.opacity(0.12), in: .rect(cornerRadius: 8))
+                                Text(section.title).fontWeight(selected == section ? .semibold : .regular)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(8)
+                            .contentShape(.rect(cornerRadius: 12))
+                            .background(selected == section ? section.color.opacity(0.12) : .clear,
+                                        in: .rect(cornerRadius: 12))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected == section ? .isSelected : [])
+                    }
                 }
-                .tag("spaces")
-            AppearanceSettingsView()
-                .environment(store)
-                .tabItem {
-                    Label("Appearance", systemImage: "paintbrush")
+                Spacer()
+                Label("Your browser, your way", systemImage: "sparkles")
+                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12)
+            }
+            .padding(16)
+            .frame(width: 232)
+            .background(.bar)
+            Divider()
+            VStack(spacing: 0) {
+                HStack(spacing: 16) {
+                    Image(systemName: selected.symbol)
+                        .font(.system(size: 26, weight: .medium))
+                        .foregroundStyle(selected.color)
+                        .frame(width: 56, height: 56)
+                        .background(selected.color.opacity(0.12), in: .rect(cornerRadius: 16))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(selected.title).font(.title.bold())
+                        Text(selected.subtitle).foregroundStyle(.secondary)
+                    }
+                    Spacer()
                 }
-                .tag("appearance")
-            PrivacySettingsView()
-                .environment(store)
-                .tabItem {
-                    Label("Privacy & Security", systemImage: "lock.shield")
-                }
-                .tag("privacy")
+                .padding(24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(LinearGradient(colors: [selected.color.opacity(0.08), .clear],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing))
+                Divider()
+                selected.content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .background(.background)
         }
-        .frame(width: 600, height: 470)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: selected)
+        .frame(minWidth: 860, idealWidth: 920, minHeight: 600, idealHeight: 660)
     }
 }
 
@@ -41,24 +144,97 @@ struct SettingsView: View {
 
 struct GeneralSettingsView: View {
     @Environment(BrowserStore.self) private var store
-    @Environment(\.openWindow) private var openWindow
+    @AppStorage(BrowserLanguage.key) private var language = "system"
     @AppStorage(AddressInput.searchEngineKey) private var searchEngine = SearchEngine.google.rawValue
     @AppStorage(BrowserStore.idleTimeoutKey) private var idleTimeout = 30
+    @AppStorage(PopOutPlayer.autoKey) private var autoPictureInPicture = true
+    @AppStorage(BrowserSettings.restoreTabsKey) private var restoreTabs = true
+    @AppStorage(BrowserSettings.confirmQuitKey) private var confirmQuit = false
+    @AppStorage(Downloads.askWhereToSaveKey) private var askWhereToSave = false
+    @AppStorage(BrowserSettings.downloadFolderKey) private var downloadFolderPath = ""
+    @AppStorage(BrowserSettings.webInspectorKey) private var webInspector = BrowserSettings.webInspector
+    @AppStorage(SearchSuggestions.key) private var searchSuggestions = true
+    @AppStorage(ArchiveAfter.key) private var archiveAfter = ArchiveAfter.never.rawValue
+    @State private var isDefaultBrowser = BrowserSettings.isDefaultBrowser
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Form {
+            Section("Default Browser") {
+                LabeledContent {
+                    if isDefaultBrowser {
+                        Label("Eclipse is your default browser", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    } else {
+                        Button("Make Default…") {
+                            Task {
+                                try? await BrowserSettings.makeDefaultBrowser()
+                                isDefaultBrowser = BrowserSettings.isDefaultBrowser
+                            }
+                        }
+                    }
+                } label: {
+                    Text("Open links from other apps in Eclipse")
+                }
+            }
+
+            Section("Startup") {
+                Picker("When Eclipse opens", selection: $restoreTabs) {
+                    Text("Open tabs from last time").tag(true)
+                    Text("Start with a new tab").tag(false)
+                }
+                Text("Spaces, Essentials, folders and pinned tabs are always kept.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Toggle("Ask before quitting with ⌘Q", isOn: $confirmQuit)
+            }
+
+            Section("Downloads") {
+                LabeledContent("Save files to") {
+                    HStack {
+                        Label(BrowserSettings.downloadFolder.lastPathComponent, systemImage: "folder")
+                            .help(BrowserSettings.downloadFolder.path)
+                        Button("Change…") { chooseDownloadFolder() }
+                    }
+                }
+                .disabled(askWhereToSave)
+                .id(downloadFolderPath) // re-reads the folder after a change
+                Toggle("Ask where to save each download", isOn: $askWhereToSave)
+            }
+
+            Section("Language") {
+                Picker("Browser language", selection: Binding(
+                    get: { language },
+                    set: { language = $0; BrowserLanguage.apply($0) }
+                )) {
+                    Text("System Default").tag("system")
+                    Text(verbatim: "Português (Brasil)").tag("pt-BR")
+                    Text(verbatim: "English").tag("en")
+                }
+                Text("Quit and reopen Eclipse to apply the language to all windows and menus.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             Section("Search") {
                 Picker("Default search engine", selection: $searchEngine) {
                     ForEach(SearchEngine.allCases) { engine in
                         Text(engine.rawValue).tag(engine.rawValue)
                     }
                 }
+                Toggle("Show search suggestions", isOn: $searchSuggestions)
+                Text("As you type, your text goes to Google (if it is your engine) or DuckDuckGo for suggestions. Never in private windows.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                DisclosureGroup("Search shortcuts") {
+                    ForEach(AddressInput.keywords, id: \.keyword) { entry in
+                        LabeledContent(entry.name) { Text(verbatim: "\(entry.keyword) …").monospaced().foregroundStyle(.secondary) }
+                    }
+                }
+                Text("Type a shortcut, a space and your search: “yt lo-fi” searches YouTube.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
 
             Section("Performance") {
                 Picker("Idle tab unload timeout", selection: $idleTimeout) {
                     ForEach(IdleUnloadTimeout.allCases) { timeout in
-                        Text(timeout.title).tag(timeout.rawValue)
+                        Text(LocalizedStringKey(timeout.title)).tag(timeout.rawValue)
                     }
                 }
                 Text("Inactive tabs are automatically unloaded to save system memory. Audio, video, and active calls stay loaded.")
@@ -66,33 +242,216 @@ struct GeneralSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Extensions") {
-                LabeledContent("Chrome and Firefox extensions") {
-                    Button("Manage…") { openWindow(id: ExtensionsView.windowID) }
+            Section("Archive") {
+                Picker("Archive unused tabs", selection: $archiveAfter) {
+                    ForEach(ArchiveAfter.allCases) { Text($0.title).tag($0.rawValue) }
                 }
+                Text("Regular tabs you haven't opened for this long are closed and kept in Library › History › Archived. Pinned tabs and Essentials stay.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+
+            Section("Picture in Picture") {
+                Toggle("Pop out playing videos when switching tabs", isOn: $autoPictureInPicture)
             }
 
             Section("Import") {
                 LabeledContent("Zen Browser") {
                     Button("Import Spaces and Tabs…") { store.importFromZen() }
                 }
+                LabeledContent("Bookmarks and history") {
+                    Menu("Import From…") { ImportMenu(target: store) }.fixedSize()
+                }
                 Text("Adds Zen's Spaces, Essentials, folders, pinned and open tabs as new Spaces. Passwords, cookies, history and extensions are not imported.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+
+            Section("Developer") {
+                Toggle("Allow Web Inspector", isOn: $webInspector)
+                Text("Press F12 or ⌥⌘I to open developer tools for the current page. This switch also allows inspection from Safari’s Develop menu.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
+        .onChange(of: webInspector) { store.applyWebSettings() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { isDefaultBrowser = BrowserSettings.isDefaultBrowser }
+        }
+    }
+
+    private func chooseDownloadFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.directoryURL = BrowserSettings.downloadFolder
+        panel.prompt = String(localized: "Choose")
+        if panel.runModal() == .OK, let url = panel.url { downloadFolderPath = url.path }
+    }
+}
+
+// MARK: - Websites
+
+struct WebsitesSettingsView: View {
+    @Environment(BrowserStore.self) private var store
+    @AppStorage(SitePermissions.defaultKey(.camera)) private var camera = SiteDecision.ask.rawValue
+    @AppStorage(SitePermissions.defaultKey(.microphone)) private var microphone = SiteDecision.ask.rawValue
+    @AppStorage(BrowserSettings.javaScriptKey) private var javaScript = true
+    @AppStorage(BrowserSettings.blockPopupsKey) private var blockPopups = true
+    @AppStorage(BrowserSettings.autoplayKey) private var autoplay = Autoplay.allow.rawValue
+    @AppStorage(BrowserSettings.defaultZoomKey) private var defaultZoom = 1.0
+    @AppStorage(BrowserSettings.minimumFontSizeKey) private var minimumFontSize = 0.0
+
+    private static let fontSizes: [Double] = [0, 9, 10, 11, 12, 14, 16, 18, 20, 24]
+
+    var body: some View {
+        Form {
+            Section("Permissions") {
+                decisionPicker("Camera", selection: $camera)
+                decisionPicker("Microphone", selection: $microphone)
+                Text("What sites get unless you choose otherwise from the lock icon next to the address. Location and notifications aren't supported yet.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+
+            Section("Content") {
+                Toggle("Allow JavaScript", isOn: $javaScript)
+                Text("Many sites stop working without JavaScript. Turn it on or off for one site from the lock icon.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Toggle("Block pop-up windows", isOn: $blockPopups)
+                Text("Pages can still open windows when you click a link or button.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Picker("Autoplay", selection: $autoplay) {
+                    ForEach(Autoplay.allCases) { Text(LocalizedStringKey($0.title)).tag($0.rawValue) }
+                }
+                Text("Applies to tabs opened after the change.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+
+            Section("Page Display") {
+                Picker("Default zoom", selection: $defaultZoom) {
+                    ForEach(SitePermissions.zoomSteps, id: \.self) { zoom in
+                        Text(zoom, format: .percent.precision(.fractionLength(0))).tag(zoom)
+                    }
+                }
+                Picker("Minimum font size", selection: $minimumFontSize) {
+                    ForEach(Self.fontSizes, id: \.self) { size in
+                        if size == 0 { Text("None").tag(size) } else { Text(verbatim: "\(Int(size)) pt").tag(size) }
+                    }
+                }
+            }
+
+            Section("Site Exceptions") {
+                let exceptions = SitePermissions.shared.exceptions
+                if exceptions.isEmpty {
+                    Text("No site has its own settings yet.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(exceptions) { exception in
+                    LabeledContent {
+                        HStack {
+                            Text(LocalizedStringKey(Self.describe(exception))).foregroundStyle(.secondary)
+                            Button {
+                                SitePermissions.shared.remove(exception)
+                                store.applyWebSettings()
+                            } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.borderless)
+                            .help("Use the default")
+                        }
+                    } label: {
+                        Text(verbatim: exception.host)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onChange(of: blockPopups) { store.applyWebSettings() }
+        .onChange(of: autoplay) { store.applyWebSettings() }
+        .onChange(of: defaultZoom) { store.applyWebSettings() }
+        .onChange(of: minimumFontSize) { store.applyWebSettings() }
+    }
+
+    private func decisionPicker(_ title: LocalizedStringKey, selection: Binding<String>) -> some View {
+        Picker(title, selection: selection) {
+            Text("Ask").tag(SiteDecision.ask.rawValue)
+            Text("Allow").tag(SiteDecision.allow.rawValue)
+            Text("Block").tag(SiteDecision.deny.rawValue)
+        }
+    }
+
+    private static func describe(_ exception: SitePermissions.Exception) -> String {
+        let allowed = exception.value == "allow"
+        return switch exception.kind {
+        case .media(.camera): allowed ? "Camera: Allowed" : exception.value == "deny" ? "Camera: Blocked" : "Camera: Ask"
+        case .media(.microphone): allowed ? "Microphone: Allowed" : exception.value == "deny" ? "Microphone: Blocked" : "Microphone: Ask"
+        case .javaScript: allowed ? "JavaScript: Allowed" : "JavaScript: Blocked"
+        case .zoom: "Zoom: \(exception.value)"
+        case .notifications: allowed ? "Notifications: Allowed" : "Notifications: Blocked"
+        }
     }
 }
 
 // MARK: - Appearance
 
 struct AppearanceSettingsView: View {
+    @Environment(BrowserStore.self) private var store
     @AppStorage(AppearanceKey.roundness) private var roundness: Double = 1.0
     @AppStorage(AppearanceKey.transparency) private var transparency: Double = 0.5
+    @AppStorage(AppearanceKey.material) private var material = SidebarMaterial.liquid
+    @AppStorage(BrowserSettings.autoSiteThemesKey) private var autoSiteThemes = false
+    @State private var themeUpdate: String?
 
     var body: some View {
         Form {
+            Section("Sidebar") {
+                // Two live previews to pick from, like System Settings' appearance picker.
+                HStack(spacing: 16) {
+                    ForEach(SidebarMaterial.allCases) { option in
+                        Button { material = option } label: {
+                            VStack(spacing: 6) {
+                                GlassPreview(material: option, tint: 1 - transparency, space: store.activeSpace)
+                                    .frame(width: 150, height: 92)
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .strokeBorder(material == option ? Color.accentColor : .primary.opacity(0.12),
+                                                          lineWidth: material == option ? 3 : 1)
+                                    }
+                                Text(option.title).font(.system(size: 12, weight: material == option ? .semibold : .regular))
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+
+                // Apple-style clear ↔ tinted slider (left: clearer, right: more Space colour).
+                LabeledContent("Tint") {
+                    Slider(value: Binding(get: { 1 - transparency }, set: { transparency = 1 - $0 }), in: 0...1) {
+                        EmptyView()
+                    } minimumValueLabel: {
+                        Image(systemName: "square.dashed").help("Clear")
+                    } maximumValueLabel: {
+                        Image(systemName: "square.fill").help("Tinted")
+                    }
+                }
+            }
+            Section("See-Through Websites") {
+                Toggle("Use ready-made themes automatically", isOn: $autoSiteThemes)
+                    .onChange(of: autoSiteThemes) { store.spaces.flatMap(\.allTabs).compactMap(\.webView).forEach { $0.reload() } }
+                Text("YouTube, GitHub, Gemini and about 650 other sites get a see-through look made for them (Zen Internet themes). Turn it off for one site in its site settings.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                HStack {
+                    Button("Update Themes") {
+                        themeUpdate = String(localized: "Updating…")
+                        Task {
+                            do { themeUpdate = String(localized: "\(try await SiteThemes.update()) sites. Restart Eclipse to use them.") }
+                            catch { themeUpdate = error.localizedDescription }
+                        }
+                    }
+                    if let themeUpdate { Text(themeUpdate).font(.footnote).foregroundStyle(.secondary) }
+                }
+            }
+
             Section("Window") {
                 LabeledContent("Corner Roundness") {
                     Slider(value: $roundness, in: 0.5...1.6) {
@@ -103,28 +462,51 @@ struct AppearanceSettingsView: View {
                         Image(systemName: "circle")
                     }
                 }
-                LabeledContent("Transparency") {
-                    Slider(value: $transparency, in: 0...1) {
-                        EmptyView()
-                    } minimumValueLabel: {
-                        Image(systemName: "circle.fill")
-                    } maximumValueLabel: {
-                        Image(systemName: "circle.dotted")
-                    }
-                }
                 Button("Restore Defaults") {
                     roundness = 1
                     transparency = 0.5
+                    material = .liquid
                 }
-                .disabled(roundness == 1 && transparency == 0.5)
+                .disabled(roundness == 1 && transparency == 0.5 && material == .liquid)
             }
             Section {
-                Text("Each Space's colour and photo are set in the Spaces tab.")
+                Text("Set each Space’s color and photo in Spaces.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Miniature window: a colourful "desktop" behind a sidebar drawn with the chosen material and tint.
+struct GlassPreview: View {
+    let material: SidebarMaterial
+    let tint: Double
+    let space: Space
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            LinearGradient(colors: [.indigo, .blue, .teal, .green.opacity(0.8)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            Circle().fill(.pink.opacity(0.8)).frame(width: 60).offset(x: 20, y: 24)
+            Circle().fill(.yellow.opacity(0.7)).frame(width: 36).offset(x: 54, y: -26)
+            ZStack {
+                Rectangle().fill(Theme.backdropMaterial(material))
+                Theme.windowGradient(for: space, dark: scheme == .dark)
+                    .opacity(Theme.backdropTintOpacity(1 - tint, dark: scheme == .dark, space: space))
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(0..<4) { i in
+                        Capsule().fill(.primary.opacity(i == 1 ? 0.35 : 0.18)).frame(width: i == 1 ? 46 : 38, height: 6)
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+            .frame(width: 66)
+            RoundedRectangle(cornerRadius: 6).fill(.background).padding(.leading, 70).padding(6)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
@@ -154,9 +536,11 @@ struct SpacesSettingsView: View {
                 HStack(spacing: 0) {
                     Button { store.addSpace(); selection = store.activeSpaceID } label: {
                         Image(systemName: "plus").frame(width: 24, height: 22)
+                            .accessibilityLabel("New Space")
                     }
                     Button { confirmDelete = true } label: {
                         Image(systemName: "minus").frame(width: 24, height: 22)
+                            .accessibilityLabel("Delete Space")
                     }
                     .disabled(store.spaces.count < 2)
                     Spacer()
@@ -232,7 +616,7 @@ struct SpaceDetailForm: View {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help(preset?.rawValue ?? "Automatic")
+        .help(LocalizedStringKey(preset?.rawValue ?? "Automatic"))
     }
 
     private func choosePhoto() {
@@ -247,11 +631,13 @@ struct SpaceDetailForm: View {
 
 struct PrivacySettingsView: View {
     @Environment(BrowserStore.self) private var store
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var passkeys = BrowserPasskeys()
     @AppStorage("settings.httpsOnly") private var httpsOnly = true
-    @AppStorage("settings.blockTrackers") private var blockTrackers = true
-    @AppStorage("settings.askWhereToSaveDownloads") private var askWhereToSave = false
+    @AppStorage(BrowserSettings.clearDataOnQuitKey) private var clearDataOnQuit = false
+    @AppStorage(BrowserSettings.blockPopupsKey) private var blockPopups = true
+    @AppStorage(BrowserSettings.cleanLinksKey) private var cleanLinks = true
+    @AppStorage(EncryptedDNS.providerKey) private var dnsProvider = EncryptedDNS.cloudflare.rawValue
+    @AppStorage(EncryptedDNS.customURLKey) private var dnsCustomURL = ""
+    @State private var dnsError: String?
     @State private var spaceToClearID: UUID?
     @State private var showClearConfirmation = false
     @State private var isClearing = false
@@ -265,36 +651,44 @@ struct PrivacySettingsView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
-                Toggle("Block Trackers", isOn: Binding(
-                    get: { blockTrackers },
+                Toggle("Block Ads and Trackers", isOn: Binding(
+                    get: { TrackerBlocker.shared.settings.enabled },
                     set: { newValue in
-                        blockTrackers = newValue
                         TrackerBlocker.shared.setEnabled(newValue, in: store)
                     }
                 ))
-                Text("Blocks known third-party tracking, pixel, and analytics domains across web pages.")
+                Button("Manage Protection…") { store.openLibrary(.protection) }
+                    .buttonStyle(.link)
+
+                Toggle("Remove Tracking from Links", isOn: $cleanLinks)
+                Text("Strips utm_, fbclid, gclid and similar tags from links you click and copy.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
 
-            Section("Downloads") {
-                Toggle("Ask where to save each download", isOn: $askWhereToSave)
-                Text("When disabled, files are saved directly into your ~/Downloads folder.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Passkeys") {
-                LabeledContent("Saved Passkeys", value: passkeys.status)
-                Text(passkeys.explanation)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                if passkeys.canRequestAccess || passkeys.isRequesting {
-                    Button(passkeys.isRequesting ? "Requesting Access…" : "Allow Passkey Access…") {
-                        passkeys.requestAccess()
-                    }
-                    .disabled(passkeys.isRequesting)
+            Section("Encrypted DNS") {
+                Picker("Server", selection: $dnsProvider) {
+                    ForEach(EncryptedDNS.allCases) { Text(LocalizedStringKey($0.title)).tag($0.rawValue) }
                 }
+                if dnsProvider == EncryptedDNS.custom.rawValue {
+                    TextField("DoH URL", text: $dnsCustomURL, prompt: Text(verbatim: "https://dns.nextdns.io/…"))
+                }
+                HStack {
+                    Button("Install Profile…") {
+                        do {
+                            try (EncryptedDNS(rawValue: dnsProvider) ?? .cloudflare).install(customURL: dnsCustomURL)
+                            dnsError = nil
+                        } catch {
+                            dnsError = error.localizedDescription
+                        }
+                    }
+                    Button("Manage Profiles…") { EncryptedDNS.openDeviceManagement() }
+                }
+                if let dnsError {
+                    Text(dnsError).font(.footnote).foregroundStyle(.red)
+                }
+                Text("WebKit apps can't choose their own DNS, so Eclipse creates a DNS-over-HTTPS profile for macOS. Approve it in System Settings › General › Device Management; it then protects every app on this Mac. Remove it there to go back.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
 
             Section("Website Data") {
@@ -339,19 +733,19 @@ struct PrivacySettingsView: View {
                 } message: {
                     Text("This clears cookies, cache, and offline data for “\(targetSpace.name)”. You may be signed out of accounts in this Space.")
                 }
+
+                Toggle("Clear website data when quitting", isOn: $clearDataOnQuit)
+                Text("Every Space starts fresh next time: you will be signed out of all sites.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
 
             Section("Security Overview") {
-                LabeledContent("Popup Windows", value: "Need a user click to open")
-                LabeledContent("Downloads Quarantine", value: "Verified with macOS Gatekeeper")
-                LabeledContent("Per-Space Isolation", value: "Separate cookies and logins")
+                LabeledContent("Popup Windows") { Text(LocalizedStringKey(blockPopups ? "Need a user click to open" : "Allowed")) }
+                LabeledContent("Downloads Quarantine") { Text("Verified with macOS Gatekeeper") }
+                LabeledContent("Per-Space Isolation") { Text("Separate cookies and logins") }
             }
         }
         .formStyle(.grouped)
-        .onAppear { passkeys.refresh() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { passkeys.refresh() }
-        }
     }
 
     private var targetSpace: Space {
@@ -365,6 +759,7 @@ struct PrivacySettingsView: View {
             let dataStore = WKWebsiteDataStore(forIdentifier: space.id)
             let allTypes = WKWebsiteDataStore.allWebsiteDataTypes()
             await dataStore.removeData(ofTypes: allTypes, modifiedSince: .distantPast)
+            SessionCookies.forget(space.id)
             await MainActor.run {
                 isClearing = false
                 clearedSpaceName = space.name

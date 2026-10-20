@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 /// Address, search and open-tab switcher in one field. Lives in the sidebar, or floats in focus mode.
 struct CommandField: View {
@@ -10,19 +11,63 @@ struct CommandField: View {
     @State private var selection: TextSelection?
     @State private var highlighted = 0
     @State private var showSiteSettings = false
+    @State private var hovering = false
+    @State private var copied = false
+    @State private var suggestions: [SearchSuggestions.Suggestion] = []
+    /// What `suggestions` answered; kept while typing on, so the list doesn't blink empty each key.
+    @State private var suggestionsQuery = ""
     @Environment(\.roundness) private var roundness
 
-    private var editing: Bool { store.commandMode != nil }
+    /// Only one field edits at a time: the floating one or the sidebar's.
+    private var editing: Bool { store.commandMode != nil && floating == store.floatsCommandField }
 
-    private var matches: [BrowserTab] {
-        let query = text.trimmingCharacters(in: .whitespaces)
-        guard editing, !query.isEmpty else { return [] }
-        return store.spaces.flatMap(\.allTabs).filter { tab in
-            tab.id != store.selectedTab?.id &&
-            (tab.displayTitle.localizedCaseInsensitiveContains(query) ||
-             tab.url?.absoluteString.localizedCaseInsensitiveContains(query) == true)
+    /// Rows under the field after the typed text itself: the best known site, the search engine's
+    /// suggestions, then a few strongly matching open tabs, bookmarks and history.
+    private enum Item: Identifiable {
+        case tab(BrowserTab), link(Library.Match), search(SearchSuggestions.Suggestion)
+        var id: String {
+            switch self {
+            case .tab(let tab): "tab-\(tab.id)"
+            case .link(let match): "link-\(match.id)"
+            case .search(let suggestion): "search-\(suggestion.text)"
+            }
         }
-        .prefix(6).map { $0 }
+    }
+
+    private var matches: [Item] {
+        let query = text.trimmingCharacters(in: .whitespaces)
+        guard editing, query != store.selectedTab?.url?.absoluteString else { return [] }
+        if query.isEmpty {
+            // New tab, nothing typed yet: bookmarks and most visited sites.
+            guard store.commandMode == .newTab, !store.isPrivate else { return [] }
+            return Library.shared.search("", limit: 6).map(Item.link)
+        }
+        func ranked<T>(_ items: [T], title: (T) -> String, url: (T) -> URL?) -> [(item: T, score: Int)] {
+            items.compactMap { item in CommandRanking.score(query, title: title(item), url: url(item)).map { (item, $0) } }
+                .sorted { $0.score > $1.score } // stable: ties keep tab order and the library's visit ranking
+        }
+        let tabs = ranked(store.spaces.flatMap(\.allTabs).filter { $0.id != store.selectedTab?.id && $0.url != nil },
+                          title: \.displayTitle, url: \.url)
+        let open = Set(tabs.compactMap(\.item.url))
+        let links = ranked(store.isPrivate ? [] : Library.shared.search(query, limit: 30).filter { !open.contains($0.url) },
+                           title: \.title, url: \.url)
+        // A site whose address starts with the text goes first, like the address bar's autocomplete.
+        var top: [Item] = []
+        if let tab = tabs.first, tab.score >= 100 { top = [.tab(tab.item)] }
+        else if let link = links.first, link.score >= 100 { top = [.link(link.item)] }
+        let topHost: String? = switch top.first {
+        case .tab(let tab): tab.url?.host()
+        case .link(let link): link.url.host()
+        default: nil
+        }
+        let fresh = suggestionsQuery == query
+        let remote = suggestions.filter { suggestion in
+            if let url = suggestion.url { return url.host() != topHost }
+            return fresh || suggestion.text.lowercased().hasPrefix(query.lowercased())
+        }
+        let restTabs = tabs.filter { tab in !top.contains { $0.id == "tab-\(tab.item.id)" } }.prefix(2).map { Item.tab($0.item) }
+        let restLinks = links.filter { link in !top.contains { $0.id == "link-\(link.item.id)" } }.prefix(3).map { Item.link($0.item) }
+        return top + remote.prefix(5).map(Item.search) + restTabs + restLinks
     }
 
     var body: some View {
@@ -44,7 +89,7 @@ struct CommandField: View {
                         .onKeyPress(.escape) { cancel(); return .handled }
                 } else {
                     // Plain text until clicked, so the window never auto-focuses the sidebar field.
-                    Text(text.isEmpty ? "New Tab" : text)
+                    Text(text.isEmpty ? String(localized: "New Tab") : text)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .foregroundStyle(text.isEmpty ? .secondary : .primary)
@@ -52,9 +97,25 @@ struct CommandField: View {
                         .contentShape(Rectangle())
                         .onTapGesture { store.commandMode = .navigate }
                 }
-                if !floating, !editing {
-                    // Extension buttons ride in the address pill, like Arc's URL bar.
-                    ExtensionActionsView(iconSize: 14, spacing: 0)
+                if !floating, !editing, let url = store.selectedTab?.url {
+                    Button { copy(url) } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .contentTransition(.symbolEffect(.replace))
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Copy Link")
+                    .accessibilityLabel("Copy Link")
+                    .opacity(hovering || copied ? 1 : 0)
+                    .allowsHitTesting(hovering || copied)
+                    .accessibilityHidden(!hovering && !copied)
+                }
+                if !floating, !editing, let url = store.selectedTab?.url, let reference = ExtensionStore.Reference(url.absoluteString) {
+                    StoreInstallButton(url: url, reference: reference)
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
                 }
                 if !floating, !editing, let tab = store.selectedTab, tab.url != nil {
                     Button { showSiteSettings.toggle() } label: {
@@ -66,36 +127,60 @@ struct CommandField: View {
                     }
                     .buttonStyle(.plain)
                     .help("Site Settings")
+                    .accessibilityLabel("Site Settings")
                     .popover(isPresented: $showSiteSettings, arrowEdge: .bottom) { SiteSettingsPopover(tab: tab) }
                 }
             }
             .font(.system(size: floating ? 16 : 13, weight: .medium))
-            .padding(.leading, floating ? 16 : 12)
-            .padding(.trailing, floating ? 16 : 6)
+            .padding(.leading, floating ? 16 : 14)
+            .padding(.trailing, floating ? 16 : 8)
+            // A quieter rounded field distinguishes the address from toolbar buttons.
             .frame(height: floating ? 48 : 36)
             .animation(.snappy(duration: 0.2), value: editing)
+            .animation(.easeOut(duration: 0.15), value: hovering)
+            .onHover { hovering = $0 }
 
             if !matches.isEmpty || (editing && floating && !text.isEmpty) {
                 VStack(spacing: 2) {
-                    row(index: 0, icon: "arrow.right.circle", title: text, subtitle: nil)
-                    ForEach(Array(matches.enumerated()), id: \.element.id) { offset, tab in
-                        row(index: offset + 1, icon: "square.on.square", title: tab.displayTitle,
-                            subtitle: "Switch to tab")
-                            .onTapGesture { open(tab) }
+                    if !text.isEmpty {
+                        row(index: 0, icon: keywordName == nil ? "arrow.right.circle" : "magnifyingglass", title: text,
+                            subtitle: keywordName.map { String(localized: "Search \($0)") })
+                    }
+                    ForEach(Array(matches.enumerated()), id: \.element.id) { offset, item in
+                        switch item {
+                        case .tab(let tab):
+                            row(index: offset + 1, icon: "square.on.square", title: tab.displayTitle,
+                                subtitle: String(localized: "Switch to tab"))
+                                .onTapGesture { open(item) }
+                        case .link(let match):
+                            row(index: offset + 1, icon: match.kind == .bookmark ? "bookmark" : "clock",
+                                title: match.title.isEmpty ? match.url.absoluteString : match.title,
+                                subtitle: match.url.host()?.replacing(/^www\./, with: ""))
+                                .onTapGesture { open(item) }
+                        case .search(let suggestion):
+                            if let url = suggestion.url {
+                                row(index: offset + 1, icon: "globe", title: suggestion.title ?? url.host() ?? suggestion.text,
+                                    subtitle: url.host()?.replacing(/^www\./, with: ""))
+                                    .onTapGesture { open(item) }
+                            } else {
+                                row(index: offset + 1, icon: "magnifyingglass", title: suggestion.text, subtitle: nil)
+                                    .onTapGesture { open(item) }
+                            }
+                        }
                     }
                 }
                 .padding([.horizontal, .bottom], 6)
             }
         }
-        .glassEffect(.regular, in: .rect(cornerRadius: (floating ? 24 : 18) * roundness, style: .continuous))
-        .padding(.trailing, floating ? 0 : 6)
+        .glassEffect(.regular, in: .rect(cornerRadius: (floating ? 24 : 12) * roundness, style: .continuous))
+        // Same width as the Essentials tiles below it.
         .onAppear { if editing { beginEditing() } else { showCurrent() } }
         .onChange(of: store.commandMode) { _, mode in
-            if mode == nil {
+            if editing {
+                beginEditing()
+            } else {
                 focused = false // otherwise a later click on the field wouldn't re-arm editing
                 showCurrent()
-            } else {
-                beginEditing()
             }
         }
         .onChange(of: focused) { _, isFocused in
@@ -103,6 +188,17 @@ struct CommandField: View {
         }
         .onChange(of: store.selectedTab?.url) { if !editing { showCurrent() } }
         .onChange(of: text) { highlighted = 0 }
+        .task(id: editing ? text : "") {
+            // Debounced: only once typing pauses, and never in private windows. Earlier answers stay
+            // while the text still extends them; `matches` drops the ones that no longer fit.
+            guard editing, !store.isPrivate, !text.isEmpty else { suggestions = []; return }
+            if !text.lowercased().hasPrefix(suggestionsQuery.lowercased()) { suggestions = [] }
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            let query = text.trimmingCharacters(in: .whitespaces)
+            let list = await SearchSuggestions.fetch(query)
+            if !Task.isCancelled { suggestions = list; suggestionsQuery = query }
+        }
     }
 
     private func row(index: Int, icon: String, title: String, subtitle: String?) -> some View {
@@ -121,7 +217,7 @@ struct CommandField: View {
     }
 
     private func beginEditing() {
-        text = store.selectedTab?.url?.absoluteString ?? ""
+        text = store.commandMode == .newTab ? "" : store.selectedTab?.url?.absoluteString ?? ""
         selection = TextSelection(range: text.startIndex..<text.endIndex)
         // The field is created by this same state change; focus it once it exists.
         DispatchQueue.main.async { focused = true }
@@ -138,6 +234,12 @@ struct CommandField: View {
         return .handled
     }
 
+    private var keywordName: String? {
+        let first = text.split(separator: " ", maxSplits: 1)
+        guard first.count == 2 else { return nil }
+        return AddressInput.keywords.first { $0.keyword == first[0].lowercased() }?.name
+    }
+
     private func submit() {
         if highlighted > 0, matches.indices.contains(highlighted - 1) {
             open(matches[highlighted - 1])
@@ -146,14 +248,63 @@ struct CommandField: View {
         }
     }
 
-    private func open(_ tab: BrowserTab) {
-        store.select(tab)
-        store.commandMode = nil
-        store.focusWebView()
+    private func open(_ item: Item) {
+        switch item {
+        case .tab(let tab):
+            store.select(tab)
+            store.commandMode = nil
+            store.focusWebView()
+        case .link(let match):
+            store.submit(match.url.absoluteString)
+        case .search(let suggestion):
+            store.submit(suggestion.url?.absoluteString ?? suggestion.text)
+        }
+    }
+
+    private func copy(_ url: URL) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+        copied = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            copied = false
+        }
     }
 
     private func cancel() {
         store.commandMode = nil
         store.focusWebView()
+    }
+}
+
+/// On a Chrome Web Store or Firefox Add-ons page: installs that extension into Eclipse.
+private struct StoreInstallButton: View {
+    let url: URL
+    let reference: ExtensionStore.Reference
+
+    var body: some View {
+        let manager = ExtensionManager.shared
+        // Chrome IDs match installed ones; Firefox slugs don't, so those always offer to (re)install.
+        let installed = if case .chrome(let id) = reference { manager.extensions.contains { $0.id == id } } else { false }
+        Button {
+            Task { await manager.install(url.absoluteString) }
+        } label: {
+            Group {
+                if manager.busy != nil {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: installed ? "checkmark" : "puzzlepiece.extension")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(installed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+                        .contentTransition(.symbolEffect(.replace))
+                }
+            }
+            .frame(width: 24, height: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(installed || manager.busy != nil)
+        .help(installed ? "Installed in Eclipse" : "Add to Eclipse")
+        .accessibilityLabel(installed ? "Installed in Eclipse" : "Add to Eclipse")
     }
 }

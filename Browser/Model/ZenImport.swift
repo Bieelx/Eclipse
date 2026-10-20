@@ -96,28 +96,38 @@ nonisolated enum ZenImport {
         }
         var summary = Summary(spaces: states.count)
 
-        // Folders: id -> parentId. Only top-level ones become folders, in folders[] order.
+        // Folders keep Zen's nesting: id -> parentId, built per Space as a small reference tree.
         let zenFolders = root["folders"] as? [Object] ?? []
         var parents: [String: String?] = [:]
         for f in zenFolders { if let id = f["id"] as? String { parents[id] = f["parentId"] as? String } }
-        func topFolder(_ id: String) -> String {
-            var id = id, seen: Set<String> = []
-            while let parent = parents[id] ?? nil, parents[parent] != nil, seen.insert(id).inserted { id = parent }
-            return id
+        let zenByID = Dictionary(zenFolders.compactMap { f in (f["id"] as? String).map { ($0, f) } }) { a, _ in a }
+        final class Node {
+            var state: FolderState
+            var children: [Node] = []
+            init(_ state: FolderState) { self.state = state }
+            var resolved: FolderState { var s = state; s.folders = children.map(\.resolved); return s }
         }
-        var folderSlots: [String: Int] = [:] // "<space index> <top folder id>" -> index in that Space's folders
-        func folderSlot(_ id: String, in i: Int, from folder: Object? = nil) -> Int {
+        var nodes: [String: Node] = [:] // "<space index> <zen folder id>"
+        var roots = Array(repeating: [Node](), count: states.count)
+        // A folder whose parent is missing (or loops) sits at the top level of its Space.
+        func node(_ id: String, in i: Int, visiting: Set<String> = []) -> Node {
             let key = "\(i) \(id)"
-            if let slot = folderSlots[key] { return slot }
+            if let existing = nodes[key] { return existing }
+            let folder = zenByID[id]
             let name = (folder?["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Folder"
-            states[i].folders.append(FolderState(id: UUID(), name: name, isOpen: !flag(folder?["collapsed"]), tabs: []))
+            let created = Node(FolderState(id: UUID(), name: name, isOpen: !flag(folder?["collapsed"]), tabs: []))
+            nodes[key] = created
             summary.folders += 1
-            folderSlots[key] = states[i].folders.count - 1
-            return states[i].folders.count - 1
+            if let parent = parents[id] ?? nil, parents[parent] != nil, !visiting.contains(parent) {
+                node(parent, in: i, visiting: visiting.union([id])).children.append(created)
+            } else {
+                roots[i].append(created)
+            }
+            return created
         }
         for f in zenFolders {
-            guard let id = f["id"] as? String, topFolder(id) == id, !states.isEmpty else { continue }
-            _ = folderSlot(id, in: uuids.firstIndex { $0 != nil && $0 == f["workspaceId"] as? String } ?? 0, from: f)
+            guard let id = f["id"] as? String, !states.isEmpty else { continue }
+            _ = node(id, in: uuids.firstIndex { $0 != nil && $0 == f["workspaceId"] as? String } ?? 0)
         }
 
         for tab in tabs {
@@ -141,9 +151,7 @@ nonisolated enum ZenImport {
                 states[i].essentials.append(state); summary.essentials += 1
             } else if pinned, let group = tab["groupId"] as? String, parents[group] != nil {
                 // A pin whose folder lives in another Space gets a same-named folder in its own.
-                let slot = folderSlot(topFolder(group), in: i,
-                                      from: zenFolders.first { $0["id"] as? String == topFolder(group) })
-                states[i].folders[slot].tabs.append(state); summary.pinned += 1
+                node(group, in: i).state.tabs.append(state); summary.pinned += 1
             } else if pinned {
                 states[i].pinned.append(state); summary.pinned += 1
             } else {
@@ -151,6 +159,7 @@ nonisolated enum ZenImport {
             }
             if flag(tab["_zenIsActiveTab"]), states[i].selectedTabID == nil { states[i].selectedTabID = state.id }
         }
+        for i in states.indices { states[i].folders = roots[i].map(\.resolved) }
         return Result(spaces: states, summary: summary)
     }
 

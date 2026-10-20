@@ -10,7 +10,7 @@ nonisolated enum ExtensionSource: String, Codable {
         switch self {
         case .chromeWebStore: "Chrome Web Store"
         case .firefoxAddons: "Firefox Add-ons"
-        case .file: "File"
+        case .file: String(localized: "File")
         }
     }
 }
@@ -90,7 +90,11 @@ final class ExtensionManager: NSObject, WKWebExtensionControllerDelegate {
     override init() {
         // Throwaway runs (snapshots, smoke tests) must not touch the real extension storage.
         let testRun = ProcessInfo.processInfo.environment["BROWSER_SESSION"] != nil
-        controller = WKWebExtensionController(configuration: testRun ? .nonPersistent() : .default())
+        let configuration: WKWebExtensionController.Configuration = testRun ? .nonPersistent() : .default()
+        // Background pages and popups get the same Safari user agent as tabs: extensions that sniff
+        // it (Bitwarden, 1Password) otherwise match no browser and fail to start.
+        configuration.webViewConfiguration.applicationNameForUserAgent = Space.safariUserAgentSuffix
+        controller = WKWebExtensionController(configuration: configuration)
         super.init()
         controller.delegate = self
     }
@@ -140,6 +144,7 @@ final class ExtensionManager: NSObject, WKWebExtensionControllerDelegate {
 
     private func load(_ item: InstalledExtension) async {
         do {
+            Self.addCompatScript(to: ExtensionList.directory(for: item.id))
             let webExtension = try await WKWebExtension(resourceBaseURL: ExtensionList.directory(for: item.id))
             let context = WKWebExtensionContext(for: webExtension)
             // Stable identity across launches: storage and extension-page origins are keyed on these.
@@ -164,6 +169,98 @@ final class ExtensionManager: NSObject, WKWebExtensionControllerDelegate {
         } catch {
             item.errors = ["Could not load: \(error.localizedDescription)"]
             NSLog("%@", "Extension \(item.id) failed to load: \(error)")
+        }
+    }
+
+    /// WebKit lacks the `notifications` API and some events (`webNavigation.onCreatedNavigationTarget`…);
+    /// background scripts that subscribe to them at startup (1Password) die there. Runs a script before
+    /// the extension's own background that gives them inert stand-ins, without editing its files.
+    nonisolated static func addCompatScript(to folder: URL) {
+        let manifestURL = folder.appending(path: "manifest.json")
+        let compat = "eclipse-compat.js", entry = "eclipse-background.js"
+        guard let data = try? Data(contentsOf: manifestURL),
+              var manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var background = manifest["background"] as? [String: Any] else { return }
+        // Pages (`background.page`) aren't covered: they'd need their HTML edited.
+        guard background["service_worker"] is String || background["scripts"] is [String] else { return }
+        let script = """
+            // Added by Eclipse: inert stand-ins for APIs WebKit lacks, so background scripts keep running.
+            (() => {
+              const api = globalThis.browser ?? globalThis.chrome;
+              if (!api) return;
+              const event = () => ({ addListener() {}, removeListener() {}, hasListener() { return false; } });
+              const events = {
+                webNavigation: ["onCreatedNavigationTarget", "onHistoryStateUpdated", "onReferenceFragmentUpdated",
+                                "onTabReplaced", "onErrorOccurred"],
+                runtime: ["onSuspend", "onSuspendCanceled", "onUpdateAvailable", "onMessageExternal", "onConnectExternal"],
+                tabs: ["onReplaced"],
+                windows: ["onFocusChanged"],
+              };
+              // WebKit's namespace objects can't be changed, so the extension gets proxies with the
+              // missing members added; functions stay bound to WebKit's real objects.
+              const wrap = (target, added) => new Proxy(target, {
+                get: (object, key) => {
+                  if (key in added) return added[key];
+                  const value = Reflect.get(object, key);
+                  return typeof value === "function" ? value.bind(object) : value;
+                },
+              });
+              const overrides = {};
+              for (const [space, names] of Object.entries(events)) {
+                const missing = names.filter(name => api[space] && !api[space][name]);
+                if (missing.length) overrides[space] = wrap(api[space], Object.fromEntries(missing.map(name => [name, event()])));
+              }
+              const done = (value, callback) => { callback?.(value); return Promise.resolve(value); };
+              if (api.storage && !api.storage.managed) {
+                // No enterprise policy here: managed storage is always empty.
+                const managed = { get: (keys, callback) => done({}, typeof keys === "function" ? keys : callback), onChanged: event() };
+                overrides.storage = wrap(api.storage, { managed });
+              }
+              if (!api.notifications) {
+                let next = 0;
+                // ponytail: notifications are silently dropped; map them to UNUserNotificationCenter if one matters.
+                overrides.notifications = {
+                  create(id, options, callback) {
+                    if (typeof id !== "string") { callback = options; id = `eclipse-${++next}`; }
+                    return done(id, callback);
+                  },
+                  update: (id, options, callback) => done(false, callback),
+                  clear: (id, callback) => done(false, callback),
+                  getAll: callback => done({}, callback),
+                  getPermissionLevel: callback => done("denied", callback),
+                  onClicked: event(), onButtonClicked: event(), onClosed: event(), onShowSettings: event(),
+                  onPermissionLevelChanged: event(),
+                };
+              }
+              if (!Object.keys(overrides).length) return;
+              for (const name of ["chrome", "browser"]) {
+                if (!globalThis[name]) continue;
+                try { Object.defineProperty(globalThis, name, { value: wrap(globalThis[name], overrides), configurable: true, writable: true }); } catch {}
+              }
+            })();
+
+            """
+        do {
+            // Rewritten on every load, so updates to the stand-ins reach installed extensions.
+            try Data(script.utf8).write(to: folder.appending(path: compat), options: .atomic)
+            if let worker = background["service_worker"] as? String, worker != entry {
+                let path = String(decoding: try JSONSerialization.data(withJSONObject: "/" + worker, options: .fragmentsAllowed), as: UTF8.self)
+                // Module imports run in order, so the stand-ins exist before the extension's code does.
+                let wrapper = background["type"] as? String == "module"
+                    ? "import \"/\(compat)\";\nimport \(path);\n"
+                    : "importScripts(\"/\(compat)\", \(path));\n"
+                try Data(wrapper.utf8).write(to: folder.appending(path: entry), options: .atomic)
+                background["service_worker"] = entry
+            } else if let scripts = background["scripts"] as? [String], scripts.first != compat {
+                background["scripts"] = [compat] + scripts
+            } else {
+                return
+            }
+            manifest["background"] = background
+            try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+                .write(to: manifestURL, options: .atomic)
+        } catch {
+            NSLog("%@", "Adding the extension compatibility script failed: \(error)")
         }
     }
 
@@ -245,7 +342,7 @@ final class ExtensionManager: NSObject, WKWebExtensionControllerDelegate {
             NSLog("%@", "Extension install failed: \(error)")
             if confirm {
                 let alert = NSAlert()
-                alert.messageText = "Couldn’t install the extension"
+                alert.messageText = String(localized: "Couldn’t install the extension")
                 alert.informativeText = error.localizedDescription
                 _ = await present(alert)
             }
@@ -289,14 +386,14 @@ final class ExtensionManager: NSObject, WKWebExtensionControllerDelegate {
     private func confirmUnsupported(_ parsed: WKWebExtension) async -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "“\(parsed.displayName ?? "This extension")” won’t fully work here"
-        alert.informativeText = """
+        alert.messageText = String(localized: "“\(parsed.displayName ?? String(localized: "This extension"))” won’t fully work here")
+        alert.informativeText = String(localized: """
             It blocks content through the old blocking webRequest API, which WebKit (and Safari) don’t \
             support. It will load but mostly fail. For uBlock Origin, install “uBlock Origin Lite” from \
             the Chrome Web Store instead: it uses the API WebKit supports.
-            """
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Install Anyway")
+            """)
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.addButton(withTitle: String(localized: "Install Anyway"))
         return await present(alert) == .alertSecondButtonReturn
     }
 
@@ -328,14 +425,14 @@ final class ExtensionManager: NSObject, WKWebExtensionControllerDelegate {
         let permissions = ext.requestedPermissions.map(\.rawValue).sorted()
         let sites = ext.allRequestedMatchPatterns.map(\.string).sorted()
         var text = ""
-        if !permissions.isEmpty { text += "Permissions: " + permissions.joined(separator: ", ") + "\n\n" }
-        if !sites.isEmpty { text += "Sites: " + sites.joined(separator: ", ") + "\n\n" }
-        if !ext.errors.isEmpty { text += "Warnings:\n" + ext.errors.map { "• " + $0.localizedDescription }.joined(separator: "\n") }
+        if !permissions.isEmpty { text += String(localized: "Permissions: ") + permissions.joined(separator: ", ") + "\n\n" }
+        if !sites.isEmpty { text += String(localized: "Sites: ") + sites.joined(separator: ", ") + "\n\n" }
+        if !ext.errors.isEmpty { text += String(localized: "Warnings:\n") + ext.errors.map { "• " + $0.localizedDescription }.joined(separator: "\n") }
         let alert = NSAlert()
-        alert.messageText = "Install “\(ext.displayName ?? "extension")” \(ext.displayVersion ?? ext.version ?? "")?"
-        alert.informativeText = text.isEmpty ? "It requests no permissions." : text.trimmingCharacters(in: .whitespacesAndNewlines)
-        alert.addButton(withTitle: "Install")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = String(localized: "Install “\(ext.displayName ?? String(localized: "extension"))” \(ext.displayVersion ?? ext.version ?? "")?")
+        alert.informativeText = text.isEmpty ? String(localized: "It requests no permissions.") : text.trimmingCharacters(in: .whitespacesAndNewlines)
+        alert.addButton(withTitle: String(localized: "Install"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         return await present(alert) == .alertFirstButtonReturn
     }
 
@@ -352,22 +449,22 @@ final class ExtensionManager: NSObject, WKWebExtensionControllerDelegate {
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
-        panel.message = "Choose an extension folder, or a .zip, .crx or .xpi file."
-        panel.prompt = "Install"
+        panel.message = String(localized: "Choose an extension folder, or a .zip, .crx or .xpi file.")
+        panel.prompt = String(localized: "Install")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task { await install(url.path) }
     }
 
     func askForStoreLink() {
         let alert = NSAlert()
-        alert.messageText = "Install from Store"
-        alert.informativeText = "Paste a Chrome Web Store or addons.mozilla.org link, or an extension ID."
+        alert.messageText = String(localized: "Install from Store")
+        alert.informativeText = String(localized: "Paste a Chrome Web Store or addons.mozilla.org link, or an extension ID.")
         let field = NSTextField(string: "")
         field.placeholderString = "https://chromewebstore.google.com/detail/…"
         field.frame.size.width = 340
         alert.accessoryView = field
-        alert.addButton(withTitle: "Install")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: String(localized: "Install"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         alert.window.initialFirstResponder = field
         Task {
             guard await present(alert) == .alertFirstButtonReturn, !field.stringValue.isEmpty else { return }
@@ -512,10 +609,10 @@ final class ExtensionManager: NSObject, WKWebExtensionControllerDelegate {
 
     private func askPermission(_ context: WKWebExtensionContext, _ list: String) async -> Bool {
         let alert = NSAlert()
-        alert.messageText = "“\(context.webExtension.displayName ?? "An extension")” wants additional access"
+        alert.messageText = String(localized: "“\(context.webExtension.displayName ?? String(localized: "An extension"))” wants additional access")
         alert.informativeText = list
-        alert.addButton(withTitle: "Allow")
-        alert.addButton(withTitle: "Don’t Allow")
+        alert.addButton(withTitle: String(localized: "Allow"))
+        alert.addButton(withTitle: String(localized: "Don’t Allow"))
         return await present(alert) == .alertFirstButtonReturn
     }
 
@@ -539,7 +636,7 @@ final class ExtensionManager: NSObject, WKWebExtensionControllerDelegate {
         completionHandler(nil)
     }
 
-    // Native messaging (e.g. iCloud Passwords' connectNative) needs a host app protocol we don't have.
+    // Native messaging needs a host app protocol we don't have.
 
     func webExtensionController(_ controller: WKWebExtensionController, sendMessage message: Any,
                                 toApplicationWithIdentifier applicationIdentifier: String?, for extensionContext: WKWebExtensionContext,

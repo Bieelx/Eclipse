@@ -95,11 +95,12 @@ struct ExtensionsView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom) {
             HStack {
                 if let busy = manager.busy {
                     ProgressView().controlSize(.small)
-                    Text(busy).foregroundStyle(.secondary)
+                    Text(LocalizedStringKey(busy)).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("Install from File…") { manager.chooseFileToInstall() }
@@ -109,7 +110,7 @@ struct ExtensionsView: View {
             .padding(12)
             .background(.bar)
         }
-        .frame(minWidth: 460, minHeight: 320)
+        .frame(minWidth: 340, minHeight: 320)
     }
 }
 
@@ -145,8 +146,8 @@ private struct ExtensionRow: View {
                     let permissions = context.currentPermissions.map(\.rawValue).sorted()
                     let sites = context.currentPermissionMatchPatterns.map(\.string).sorted()
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(permissions.isEmpty ? "No API permissions" : permissions.joined(separator: ", "))
-                        Text(sites.isEmpty ? "No site access" : "Sites: " + sites.joined(separator: ", "))
+                        Text(permissions.isEmpty ? String(localized: "No API permissions") : permissions.joined(separator: ", "))
+                        Text(sites.isEmpty ? String(localized: "No site access") : String(localized: "Sites: ") + sites.joined(separator: ", "))
                     }
                     .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -160,7 +161,7 @@ private struct ExtensionRow: View {
             }
             if !item.errors.isEmpty {
                 // WebKit's own messages: which manifest keys or APIs it couldn't support.
-                DisclosureGroup("\(item.errors.count) issue\(item.errors.count == 1 ? "" : "s") reported by WebKit") {
+                DisclosureGroup("Issues reported by WebKit: \(item.errors.count)") {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(item.errors, id: \.self) { Text($0).lineLimit(4) }
                     }
