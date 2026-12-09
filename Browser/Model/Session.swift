@@ -70,6 +70,7 @@ nonisolated struct TabState: Codable, Equatable {
 }
 
 nonisolated enum SessionFile {
+    nonisolated(unsafe) private(set) static var recoveryBlocked = false
     static var url: URL {
         // Lets UI snapshots and smoke runs use a throwaway session instead of the real one.
         #if DEBUG
@@ -81,6 +82,8 @@ nonisolated enum SessionFile {
     }
 
     static func load(from url: URL = url) -> SessionSnapshot? {
+        do { try TransferTransaction.recover(in: url.deletingLastPathComponent()) }
+        catch { recoveryBlocked = true; NSLog("Eclipse transfer recovery failed; session remains protected"); return nil }
         guard let raw = try? Data(contentsOf: url) else { return nil }
         // Keychain refused: leave the file alone; write() won't touch it either.
         if SecureStorage.isSealed(raw), !SecureStorage.isAvailable { return nil }
@@ -96,6 +99,7 @@ nonisolated enum SessionFile {
     }
 
     static func write(_ session: SessionSnapshot, to url: URL = url) {
+        guard !recoveryBlocked else { return }
         do {
             // Encrypted, atomic and owner-only: saved URLs can carry login tokens.
             try SecureStorage.write(try JSONEncoder().encode(session), to: url)

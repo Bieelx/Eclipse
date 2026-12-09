@@ -4,15 +4,6 @@ import LocalAuthentication
 import Observation
 import WebKit
 
-nonisolated struct Credential: Codable, Identifiable, Hashable, Sendable {
-    var id = UUID()
-    var host: String
-    var username: String
-    var password: String
-    /// otpauth:// URL for two-factor codes (Apple Passwords and most managers export it).
-    var otp: String?
-    var created = Date()
-}
 
 /// Eclipse's own password manager. Apple Passwords has no public API for other browsers, so logins
 /// live here instead: encrypted with the same keychain key as the rest of the data, offered in a
@@ -23,6 +14,7 @@ final class Passwords: NSObject, WKScriptMessageHandlerWithReply {
     static let shared = Passwords()
 
     private(set) var credentials: [Credential]
+    private(set) var canTransfer: Bool
     /// Hosts the user told never to save for.
     private(set) var neverSave: Set<String>
 
@@ -35,17 +27,33 @@ final class Passwords: NSObject, WKScriptMessageHandlerWithReply {
 
     private override init() {
         let stored = SecureStorage.read(Self.file).flatMap { try? JSONDecoder().decode(Stored.self, from: $0) }
+        canTransfer = !SessionFile.recoveryBlocked && SecureStorage.isAvailable && (stored != nil || !FileManager.default.fileExists(atPath: Self.file.path))
         credentials = stored?.credentials ?? []
         neverSave = Set(stored?.neverSave ?? [])
         super.init()
     }
 
     private func persist() {
+        guard canTransfer else { return }
         do {
             try SecureStorage.write(try JSONEncoder().encode(Stored(credentials: credentials, neverSave: neverSave.sorted())),
                                     to: Self.file)
         } catch { NSLog("%@", "Saving passwords failed: \(error)") }
     }
+
+    /// Produces bytes without mutating memory. The caller commits this alongside the session.
+    func transferFile(adding incoming: [Credential]) throws -> (data: Data, credentials: [Credential], conflicts: Int) {
+        guard canTransfer, SecureStorage.isAvailable else { throw ProfileTransfer.Failure.locked }
+        if FileManager.default.fileExists(atPath: Self.file.path) {
+            guard let stored = try? JSONDecoder().decode(Stored.self, from: SecureStorage.readRequired(Self.file)),
+                  stored.credentials == credentials, Set(stored.neverSave) == neverSave else { throw ProfileTransfer.Failure.locked }
+        } else if !credentials.isEmpty || !neverSave.isEmpty { throw ProfileTransfer.Failure.locked }
+        let merged = ProfileTransfer.merge(incoming, into: credentials)
+        let bytes = try JSONEncoder().encode(Stored(credentials: merged.credentials, neverSave: neverSave.sorted()))
+        return (bytes, merged.credentials, merged.conflicts)
+    }
+
+    func acceptTransfer(_ values: [Credential]) { credentials = values }
 
     // MARK: Matching
 

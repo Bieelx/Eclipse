@@ -43,17 +43,28 @@ nonisolated enum SecureStorage {
     static func isSealed(_ data: Data) -> Bool { data.starts(with: magic) }
 
     static func read(_ url: URL) -> Data? {
-        (try? Data(contentsOf: url)).flatMap { open($0) }
+        try? readRequired(url)
     }
 
-    /// Atomic, owner-only write of the sealed data into an owner-only folder.
+    static func readRequired(_ url: URL) throws -> Data {
+        try TransferTransaction.withLock {
+            try TransferTransaction.recover(in: url.deletingLastPathComponent())
+            guard let data = open(try Data(contentsOf: url)) else { throw CocoaError(.fileReadNoPermission) }
+            return data
+        }
+    }
+
+    /// Atomic, owner-only write; serialized with profile transfer and recovery.
     static func write(_ data: Data, to url: URL) throws {
-        guard let sealed = seal(data) else { throw CocoaError(.fileWriteNoPermission) }
-        let fm = FileManager.default
-        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
-                               attributes: [.posixPermissions: 0o700])
-        try sealed.write(to: url, options: .atomic)
-        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try TransferTransaction.withLock {
+            try TransferTransaction.recover(in: url.deletingLastPathComponent())
+            guard let sealed = seal(data) else { throw CocoaError(.fileWriteNoPermission) }
+            let fm = FileManager.default
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                   attributes: [.posixPermissions: 0o700])
+            try sealed.write(to: url, options: .atomic)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        }
     }
 
     private static func loadKey() -> SymmetricKey? {

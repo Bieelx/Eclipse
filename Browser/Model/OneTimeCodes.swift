@@ -11,7 +11,7 @@ nonisolated enum LoginHost {
 
 // MARK: - TOTP
 
-/// RFC 6238 codes from an otpauth://totp URL (SHA-1/256/512, any digits and period).
+/// RFC 6238 codes from an otpauth://totp URL (SHA-1/256/512, 6–8 digits and bounded positive period).
 nonisolated struct TOTP {
     let secret: Data
     var digits = 6
@@ -26,9 +26,15 @@ nonisolated struct TOTP {
         self.secret = secret
         for item in components.queryItems ?? [] {
             switch item.name.lowercased() {
-            case "digits": digits = Int(item.value ?? "") ?? 6
-            case "period": period = Double(item.value ?? "") ?? 30
-            case "algorithm": algorithm = item.value?.uppercased() ?? "SHA1"
+            case "digits":
+                guard let value = Int(item.value ?? ""), (6...8).contains(value) else { return nil }
+                digits = value
+            case "period":
+                guard let value = Double(item.value ?? ""), value.isFinite, (1...86_400).contains(value) else { return nil }
+                period = value
+            case "algorithm":
+                guard let value = item.value?.uppercased(), ["SHA1", "SHA256", "SHA512"].contains(value) else { return nil }
+                algorithm = value
             default: break
             }
         }
@@ -41,7 +47,10 @@ nonisolated struct TOTP {
     }
 
     func code(at date: Date = Date()) -> String {
-        var counter = UInt64(date.timeIntervalSince1970 / period).bigEndian
+        let ticks = date.timeIntervalSince1970 / period
+        guard (6...8).contains(digits), period.isFinite, (1...86_400).contains(period),
+              ticks.isFinite, ticks >= 0, ticks < Double(UInt64.max) else { return "" }
+        var counter = UInt64(ticks).bigEndian
         let message = Data(bytes: &counter, count: 8)
         let key = SymmetricKey(data: secret)
         let mac: [UInt8] = switch algorithm {
@@ -58,7 +67,11 @@ nonisolated struct TOTP {
     }
 
     /// Seconds left in the current period.
-    func remaining(at date: Date = Date()) -> Int { Int(period - date.timeIntervalSince1970.truncatingRemainder(dividingBy: period)) }
+    func remaining(at date: Date = Date()) -> Int {
+        guard period.isFinite, (1...86_400).contains(period), date.timeIntervalSince1970.isFinite,
+              date.timeIntervalSince1970 >= 0 else { return 0 }
+        return Int(period - date.timeIntervalSince1970.truncatingRemainder(dividingBy: period))
+    }
 
     static func base32(_ text: String) -> Data? {
         let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")

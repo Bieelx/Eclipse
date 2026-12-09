@@ -2,10 +2,11 @@ import SwiftUI
 import WebKit
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, extensions, spaces, appearance, websites, passwords, passkeys, privacy
+    case general, extensions, spaces, appearance, websites, passwords, passkeys, privacy, transfer
     var id: String { rawValue }
     var title: LocalizedStringKey {
         switch self {
+        case .transfer: "Transfer between Macs"
         case .general: "General"
         case .extensions: "Extensions"
         case .spaces: "Spaces"
@@ -18,6 +19,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     }
     var subtitle: LocalizedStringKey {
         switch self {
+        case .transfer: "Your spaces and passwords, ready for another Mac."
         case .general: "Make Eclipse feel like home."
         case .extensions: "Your favorite tools, one click away."
         case .spaces: "A place for every part of your day."
@@ -30,6 +32,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self {
+        case .transfer: "arrow.left.arrow.right"
         case .general: "gearshape"
         case .extensions: "puzzlepiece.extension"
         case .spaces: "square.stack.3d.up"
@@ -42,6 +45,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     }
     var color: Color {
         switch self {
+        case .transfer: .mint
         case .general: .blue
         case .extensions: .orange
         case .spaces: .indigo
@@ -58,6 +62,7 @@ extension SettingsSection {
     /// The section's form, shared by the Settings window and the sidebar library.
     @ViewBuilder var content: some View {
         switch self {
+        case .transfer: TransferSettingsView()
         case .general: GeneralSettingsView()
         case .extensions: ExtensionsView()
         case .spaces: SpacesSettingsView()
@@ -160,6 +165,7 @@ struct GeneralSettingsView: View {
 
     var body: some View {
         Form {
+            UpdateSettingsSection()
             Section("Default Browser") {
                 LabeledContent {
                     if isDefaultBrowser {

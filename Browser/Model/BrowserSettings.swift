@@ -119,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if SecureStorage.isTestRun { return .terminateNow }
         // Only the keyboard shortcut asks, like Chrome: menu quits, logout and restart go straight through.
         if BrowserSettings.confirmQuit, NSApp.currentEvent?.type == .keyDown {
             let alert = NSAlert()

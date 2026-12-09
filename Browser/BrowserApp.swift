@@ -15,7 +15,7 @@ struct BrowserApp: App {
                     store.insert(BrowserTab(url: url), after: store.selectedTab, select: true)
                     store.commandMode = nil
                 }
-                .task { await ExtensionManager.shared.start(store) }
+                .task { AppUpdates.shared.start(); await ExtensionManager.shared.start(store) }
         }
         .windowStyle(.hiddenTitleBar)
         .commands {
@@ -90,6 +90,7 @@ struct BrowserCommands: Commands {
     private var canInspect: Bool { hasPage || DeveloperTools.target(for: nil) != nil }
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) { CheckForUpdatesButton() }
         CommandGroup(replacing: .appSettings) {
             Button("Settings…") { store.library = .settings }.keyboardShortcut(",")
         }
@@ -119,6 +120,11 @@ struct BrowserCommands: Commands {
             Menu("Import Bookmarks and History") { ImportMenu(target: store) }
             Button("Import from Zen…") { store.importFromZen() }
             Button("Import Passwords…") { store.importPasswords() }
+            Button("Transfer between Macs…") {
+                UserDefaults.standard.set("transfer", forKey: "settings.sidebarTab")
+                store.library = .settings
+            }
+            .disabled(store.isPrivate)
             Divider()
             Button("Export Space…") { store.exportActiveSpace() }
             Button("Import Space…") { store.importSpace() }

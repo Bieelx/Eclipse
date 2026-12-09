@@ -6,7 +6,7 @@ Navegador nativo para macOS, escrito em Swift e SwiftUI, com WebKit do sistema. 
 
 ## Estado do projeto
 
-Versão configurada: **3.1**. Target e scheme principais: `Browser`. Aplicativo gerado: `Eclipse.app`. Deployment target: **macOS 26.0**; Swift **6.0**.
+Versão configurada: **0.9.0**. Target e scheme principais: `Browser`. Aplicativo gerado: `Eclipse.app`. Deployment target: **macOS 26.0**; Swift **6.0**.
 
 O código já ultrapassou o MVP inicial: inclui biblioteca, histórico, favoritos, janelas privadas, split view, gerenciador próprio de senhas e extensões. Presença no código não significa validação completa em uso real. Não há integração com Senhas da Apple: o macOS reserva isso a navegadores aprovados pela Apple. Passkeys funcionam por um autenticador próprio (`Passkeys.swift`): Touch ID, chaves P-256 no keychain de login, sem sincronização.
 
@@ -100,6 +100,8 @@ Há também um recurso opcional de resumo de página em `PageAssistant.swift`, d
 Os menus do aplicativo e `Browser/BrowserApp.swift` são a referência para atalhos adicionais.
 
 ## Importação e exportação
+
+**Novo: [transferência criptografada entre Macs](docs/mac-transfer.md)**. Escolha espaços e inclua opcionalmente senhas/TOTP. Copie no Mac de origem, cole e confira no destino. Preserva dados existentes. A versão 0.9.0 também inclui atualizador Sparkle; a primeira instalação ainda é manual.
 
 - **Zen:** importador de Spaces, Essentials, pins, pastas e abas. Adiciona Spaces, sem substituir os existentes.
 - **Favoritos e histórico:** caminhos para Zen/Firefox, navegadores Chromium e Safari em `Importers.swift`. Safari pode exigir acesso completo ao disco; HTML é uma alternativa para favoritos.

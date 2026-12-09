@@ -155,6 +155,17 @@
         }
       }
     },
+    "%lld existing accounts will be preserved. Their passwords will not be replaced.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld contas existentes serão mantidas. As senhas delas não serão substituídas."
+          }
+        }
+      }
+    },
     "%lld hidden": {
       "extractionState": "manual",
       "localizations": {
@@ -705,6 +716,17 @@
         }
       }
     },
+    "An interrupted transfer could not be recovered. Existing data was preserved; check disk access and restart Eclipse.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível recuperar uma transferência interrompida. Os dados existentes foram preservados; confira o acesso ao disco e reinicie o Eclipse."
+          }
+        }
+      }
+    },
     "Appearance": {
       "extractionState": "manual",
       "localizations": {
@@ -877,6 +899,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Automática"
+          }
+        }
+      }
+    },
+    "Automatically check for updates": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar atualizações automaticamente"
+          }
+        }
+      }
+    },
+    "Automatically download updates": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixar atualizações automaticamente"
           }
         }
       }
@@ -1123,6 +1167,17 @@
         }
       }
     },
+    "Browser data is locked or unreadable. Unlock the vault before transferring.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os dados do navegador estão bloqueados ou ilegíveis. Desbloqueie o cofre antes de transferir."
+          }
+        }
+      }
+    },
     "Browser language": {
       "extractionState": "manual",
       "localizations": {
@@ -1266,6 +1321,17 @@
         }
       }
     },
+    "Check for Updates…": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar atualizações…"
+          }
+        }
+      }
+    },
     "Choose": {
       "extractionState": "manual",
       "localizations": {
@@ -1328,6 +1394,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Escolha a pasta do seu perfil do Zen"
+          }
+        }
+      }
+    },
+    "Choose your spaces, copy the encrypted transfer, then paste it into Eclipse on your other Mac. Keep the transfer password separate.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha os espaços, copie a transferência criptografada e cole no Eclipse do outro Mac. Guarde a senha de transferência separadamente."
           }
         }
       }
@@ -1527,6 +1604,17 @@
         }
       }
     },
+    "Close Preview": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar prévia"
+          }
+        }
+      }
+    },
     "Close Split View": {
       "extractionState": "manual",
       "localizations": {
@@ -1588,6 +1676,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cor"
+          }
+        }
+      }
+    },
+    "Confirm transfer password": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmar senha de transferência"
           }
         }
       }
@@ -1713,6 +1812,17 @@
         }
       }
     },
+    "Copy encrypted transfer": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar transferência criptografada"
+          }
+        }
+      }
+    },
     "Corner Roundness": {
       "extractionState": "manual",
       "localizations": {
@@ -1731,6 +1841,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Não foi possível baixar as listas. A proteção anterior foi mantida."
+          }
+        }
+      }
+    },
+    "Could not unlock transfer. Check the password and copied text. Use a password with at least 12 characters.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível desbloquear a transferência. Confira a senha e o texto copiado. Use uma senha de pelo menos 12 caracteres."
           }
         }
       }
@@ -2276,6 +2397,28 @@
         }
       }
     },
+    "Encrypted transfer copied. Paste it into Eclipse on your other Mac.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transferência criptografada copiada. Cole no Eclipse do outro Mac."
+          }
+        }
+      }
+    },
+    "Encrypted transfer text": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto da transferência criptografada"
+          }
+        }
+      }
+    },
     "Enter a valid https:// DNS server URL.": {
       "extractionState": "manual",
       "localizations": {
@@ -2338,6 +2481,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Exportar como PDF…"
+          }
+        }
+      }
+    },
+    "Export passwords to another Mac": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar senhas para outro Mac"
           }
         }
       }
@@ -2835,6 +2989,17 @@
         }
       }
     },
+    "Import reviewed transfer": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importar transferência conferida"
+          }
+        }
+      }
+    },
     "Imported from %@": {
       "extractionState": "manual",
       "localizations": {
@@ -2886,6 +3051,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abas inativas são suspensas automaticamente para economizar memória. Áudio, vídeo e chamadas em andamento continuam ativos."
+          }
+        }
+      }
+    },
+    "Include passwords and verification codes": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir senhas e códigos de verificação"
           }
         }
       }
@@ -3040,6 +3216,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Instalando…"
+          }
+        }
+      }
+    },
+    "Invalid transfer. Use an Eclipse transfer with web tabs, up to 32 MB and 16 folder levels.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transferência inválida. Use uma transferência do Eclipse com abas da web, até 32 MB e 16 níveis de pastas."
           }
         }
       }
@@ -3578,6 +3765,17 @@
         }
       }
     },
+    "Never Preview Links on This Site": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nunca pré-visualizar links neste site"
+          }
+        }
+      }
+    },
     "Never Saved For": {
       "extractionState": "manual",
       "localizations": {
@@ -3596,6 +3794,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nunca neste site"
+          }
+        }
+      }
+    },
+    "Never preview links on %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nunca pré-visualizar links em %@"
           }
         }
       }
@@ -4082,6 +4291,17 @@
         }
       }
     },
+    "Open a regular window to transfer browser data.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra uma janela normal para transferir dados do navegador."
+          }
+        }
+      }
+    },
     "Open a website to control its protection.": {
       "extractionState": "manual",
       "localizations": {
@@ -4122,6 +4342,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abrir em tela dividida"
+          }
+        }
+      }
+    },
+    "Open in Window": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir em uma janela"
           }
         }
       }
@@ -4309,6 +4540,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cole um link da Chrome Web Store ou de addons.mozilla.org, ou o ID de uma extensão."
+          }
+        }
+      }
+    },
+    "Paste the encrypted text copied from Eclipse. Existing spaces and saved accounts will be kept.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cole o texto criptografado copiado do Eclipse. Os espaços e as contas já salvos serão mantidos."
           }
         }
       }
@@ -4561,6 +4803,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Preparando proteção…"
+          }
+        }
+      }
+    },
+    "Preparing transfer…": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando transferência…"
           }
         }
       }
@@ -4824,6 +5077,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lendo a página…"
+          }
+        }
+      }
+    },
+    "Receive from another Mac": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receber de outro Mac"
           }
         }
       }
@@ -5200,6 +5464,17 @@
         }
       }
     },
+    "Review transfer": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferir transferência"
+          }
+        }
+      }
+    },
     "Save": {
       "extractionState": "manual",
       "localizations": {
@@ -5458,6 +5733,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Selecionar elemento"
+          }
+        }
+      }
+    },
+    "Send to another Mac": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar para outro Mac"
           }
         }
       }
@@ -5988,6 +6274,17 @@
         }
       }
     },
+    "Take Eclipse to another Mac": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leve o Eclipse para outro Mac"
+          }
+        }
+      }
+    },
     "Teal": {
       "extractionState": "manual",
       "localizations": {
@@ -6031,6 +6328,17 @@
         }
       }
     },
+    "The clipboard changed while preparing the transfer. Copy the transfer again when you are ready.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A área de transferência mudou durante a preparação. Copie a transferência novamente quando estiver pronto."
+          }
+        }
+      }
+    },
     "The downloaded lists failed verification. Previous protection was kept.": {
       "extractionState": "manual",
       "localizations": {
@@ -6049,6 +6357,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "A lista de filtros é inválida ou excede o tamanho permitido. A proteção anterior foi mantida."
+          }
+        }
+      }
+    },
+    "The password vault is shared by all spaces. This includes every saved account, even accounts outside the selected spaces. Requires Touch ID or your Mac password.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O cofre é compartilhado entre todos os espaços. Inclui todas as contas salvas, mesmo fora dos espaços escolhidos. Exige Touch ID ou a senha do Mac."
           }
         }
       }
@@ -6173,6 +6492,17 @@
         }
       }
     },
+    "This transfer has already been imported.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta transferência já foi importada."
+          }
+        }
+      }
+    },
     "Today": {
       "extractionState": "manual",
       "localizations": {
@@ -6223,6 +6553,94 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rastreadores"
+          }
+        }
+      }
+    },
+    "Transfer between Macs": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transferir entre Macs"
+          }
+        }
+      }
+    },
+    "Transfer between Macs…": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transferir entre Macs…"
+          }
+        }
+      }
+    },
+    "Transfer could not be completed": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível concluir a transferência"
+          }
+        }
+      }
+    },
+    "Transfer imported. %lld existing accounts were preserved.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transferência importada. %lld contas existentes foram mantidas."
+          }
+        }
+      }
+    },
+    "Transfer imported. Your existing spaces and saved accounts were kept.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transferência importada. Seus espaços e contas existentes foram mantidos."
+          }
+        }
+      }
+    },
+    "Transfer password": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senha de transferência"
+          }
+        }
+      }
+    },
+    "Transfer password (at least 12 characters)": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senha de transferência (pelo menos 12 caracteres)"
+          }
+        }
+      }
+    },
+    "Transfers web tabs, Essentials, pins and folders. Websites require a new login. Cookies, passkeys, extensions, avatars and general settings are not included.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfere abas da web, essenciais, abas fixadas e pastas. Os sites exigirão novo login. Cookies, passkeys, extensões, avatares e configurações gerais não são incluídos."
           }
         }
       }
@@ -6530,6 +6948,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Atualizar senha para %@?"
+          }
+        }
+      }
+    },
+    "Updates": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizações"
           }
         }
       }
@@ -6927,6 +7356,17 @@
         }
       }
     },
+    "Your spaces and passwords, ready for another Mac.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus espaços e senhas, prontos para outro Mac."
+          }
+        }
+      }
+    },
     "Zen Spaces and Tabs…": {
       "extractionState": "manual",
       "localizations": {
@@ -7099,50 +7539,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%@” não funcionará completamente aqui"
-          }
-        }
-      }
-    },
-    "Close Preview": {
-      "extractionState": "manual",
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fechar prévia"
-          }
-        }
-      }
-    },
-    "Open in Window": {
-      "extractionState": "manual",
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abrir em uma janela"
-          }
-        }
-      }
-    },
-    "Never Preview Links on This Site": {
-      "extractionState": "manual",
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nunca pré-visualizar links neste site"
-          }
-        }
-      }
-    },
-    "Never preview links on %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nunca pré-visualizar links em %@"
           }
         }
       }

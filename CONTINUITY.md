@@ -1,6 +1,19 @@
 # Eclipse — leia primeiro para continuar
 
-Atualizado em **13/10/2026**. Este arquivo é o ponto de entrada técnico para qualquer pessoa que retome o projeto.
+Atualizado em **09/12/2026**. Este arquivo é o ponto de entrada técnico para qualquer pessoa que retome o projeto.
+
+## Transferência entre Macs — 2026-12-09
+
+- `ProfileTransfer.swift`: formato versionado, PBKDF2-HMAC-SHA256 (600.000 iterações), AES-GCM, limites e validação antes de aplicar; novos IDs preservam referências internas.
+- `BrowserStore+Transfer.swift` e `TransferSettingsView.swift`: seleção dos espaços, cofre global opcional com autenticação local, cópia criptografada, prévia e importação preservando contas existentes. Recibos em `TransferReceipts.bin` impedem repetição do mesmo pacote.
+- `TransferTransaction.swift`: journal `Transfer.pending` cifrado com a chave local, rollback antes de ler/gravar dados e lock compartilhado com SecureStorage. Memória muda somente após commit. Falha de recuperação na carga bloqueia salvamento da sessão até reiniciar.
+- O cofre é revalidado no disco antes da confirmação. Clipboard não substitui conteúdo copiado durante autenticação/criptografia. TOTP rejeita parâmetros inseguros no parser compartilhado.
+- `AppUpdates.swift`, Sparkle 2.10.1 e `scripts/release.sh`: feed e DMG assinados, verificados contra a chave pública embarcada. Chave privada no login Keychain, conta `local.browser.Browser`, sem exportação para o repositório.
+- Assinatura usa a identidade Apple Development disponível, equipe `CS4VHJL8D7`; equipe anterior não tinha chave privada utilizável. Release desativa injeção de entitlements de depuração. Não há Developer ID nem notarização.
+- Debug com `BROWSER_SESSION` não executa limpeza de dados WebKit ao sair; seleção da tela do snapshot usa defaults voláteis.
+- Checks: transfer (inclui concorrência, journal protegido e recuperação), passwords, secure-storage, zen, transfer-app e language. Captura sintética em `build/transfer-preview.png`. Distribuição e instruções: [docs/mac-transfer.md](docs/mac-transfer.md).
+- Limites: sites exigem novo login; não transfere cookies, passkeys, extensões, avatares ou biblioteca. Versões anteriores à 0.9.0 exigem instalação manual inicial. Autorização biométrica real e instalação de atualização entre dois Macs ainda precisam de validação manual.
+- Alterações anteriores do workspace foram preservadas separadamente da entrega.
 
 ## 1. Comece aqui
 
@@ -22,11 +35,11 @@ Não interprete itens de documentos antigos como tarefas atuais sem conferir o c
 | Aplicativo | `Eclipse.app` |
 | Projeto / scheme principal | `Browser.xcodeproj` / `Browser` |
 | Bundle identifier principal | `local.browser.Browser` |
-| Versão configurada | `4.0` |
+| Versão configurada | `0.9.0`, build `19` |
 | Swift / deployment target | `6.0` / macOS `26.0` |
 | Ambiente observado nesta revisão | macOS `27.0.1` (`26A434`), Xcode `27.0` (`27A266a`) |
 | Runtime macOS 26 | Ainda não validado |
-| Remoto Git | Nenhum remoto retornado por `git remote -v` nesta revisão |
+| Remoto Git | `https://github.com/Bieelx/Eclipse.git` |
 | Distribuição | Script de DMG local; notarização não estabelecida |
 
 A fase inicial entregou sidebar, abas, Spaces e restauração. O código atual acrescenta biblioteca, ferramentas de página, extensões, senhas próprias, mídia, temas e janelas privadas. A prioridade é validar e estabilizar esses fluxos.

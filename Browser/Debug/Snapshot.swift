@@ -296,7 +296,16 @@ enum Snapshot {
         }
     }
 
+    private static func setPreviewSettings(_ section: String) {
+        var values = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        values["settings.sidebarTab"] = section
+        UserDefaults.standard.setVolatileDomain(values, forName: UserDefaults.argumentDomain)
+    }
+
     static func scheduleIfRequested() {
+        if let report = ProcessInfo.processInfo.environment["BROWSER_TRANSFER_CHECK"], SecureStorage.isTestRun {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { TransferCheck.run(report: report) }
+        }
         if let report = ProcessInfo.processInfo.environment["BROWSER_LINK_PREVIEW_CHECK"],
            ProcessInfo.processInfo.environment["BROWSER_SESSION"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { LinkPreviewCheck.run(report: report) }
@@ -405,13 +414,13 @@ enum Snapshot {
             NSApp.appearance = NSAppearance(named: look == "light" ? .aqua : .darkAqua)
         }
         if let tab = ProcessInfo.processInfo.environment["BROWSER_SETTINGS"], !tab.isEmpty {
-            UserDefaults.standard.set(tab, forKey: "settings.sidebarTab") // general, spaces, appearance, privacy
+            setPreviewSettings(tab) // general, spaces, appearance, privacy
             DispatchQueue.main.asyncAfter(deadline: .now() + delay - 2) { PopOutPlayer.debugStore?.library = .settings }
         }
         // BROWSER_LIBRARY=<section>[:<settings section>] opens the sidebar library, e.g. "settings:general".
         if let value = ProcessInfo.processInfo.environment["BROWSER_LIBRARY"], !value.isEmpty {
             let parts = value.split(separator: ":").map(String.init)
-            UserDefaults.standard.set(parts.count > 1 ? parts[1] : "", forKey: "settings.sidebarTab")
+            setPreviewSettings(parts.count > 1 ? parts[1] : "")
             DispatchQueue.main.asyncAfter(deadline: .now() + delay - 1.5) {
                 PopOutPlayer.debugStore?.library = LibrarySection(rawValue: parts[0])
             }

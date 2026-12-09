@@ -13,6 +13,9 @@ struct PasswordsCheck {
         assert(uri.secret == Data("12345678901234567890".utf8))
         assert(uri.code(at: Date(timeIntervalSince1970: 59)) == "287082")
         assert(TOTP("https://example.com") == nil)
+        for parameter in ["digits=0", "digits=-1", "digits=100", "digits=no", "period=0", "period=-1", "period=nan", "period=inf", "period=1e-300", "period=1e100", "algorithm=MD5"] {
+            assert(TOTP("otpauth://totp/Test?secret=JBSWY3DPEHPK3PXP&" + parameter) == nil, "Unsafe TOTP accepted: \(parameter)")
+        }
         // CSV: quotes, commas and newlines inside fields, doubled quotes.
         let rows = CSV.parse("Title,URL,Username,Password,OTPAuth\r\nA,https://a.com/login,\"me, too\",\"p\"\"w\nx\",\n")
         assert(rows.count == 2 && rows[1] == ["A", "https://a.com/login", "me, too", "p\"w\nx", ""])

@@ -7,6 +7,6 @@ check_dir="$(mktemp -d)"
 trap 'rm -rf "$check_dir"' EXIT
 mkdir -p build/ModuleCache
 xcrun swiftc -swift-version 6 -module-cache-path "$(pwd)/build/ModuleCache" \
-    -parse-as-library Browser/Model/SecureStorage.swift scripts/check-secure-storage.swift \
+    -parse-as-library Browser/Model/SecureStorage.swift Browser/Model/TransferTransaction.swift scripts/check-secure-storage.swift \
     -o "$check_dir/check-secure-storage"
 "$check_dir/check-secure-storage"

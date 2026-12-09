@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+        C00000000000000000000001 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = C00000000000000000000003 /* Sparkle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -22,6 +23,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+                C00000000000000000000001 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -63,6 +65,7 @@
 				B00000000000000000000002 /* Browser */,
 			);
 			name = Browser;
+			packageProductDependencies = (C00000000000000000000003 /* Sparkle */);
 			productName = Browser;
 			productReference = B00000000000000000000003 /* Eclipse.app */;
 			productType = "com.apple.product-type.application";
@@ -86,6 +89,7 @@
 			);
 			mainGroup = A00000000000000000000003;
 			productRefGroup = A00000000000000000000004 /* Products */;
+			packageReferences = (C00000000000000000000002 /* Sparkle */);
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
@@ -113,6 +117,21 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+        C00000000000000000000002 /* Sparkle */ = {
+            isa = XCRemoteSwiftPackageReference;
+            repositoryURL = "https://github.com/sparkle-project/Sparkle";
+            requirement = { kind = exactVersion; version = 2.10.1; };
+        };
+/* End XCRemoteSwiftPackageReference section */
+/* Begin XCSwiftPackageProductDependency section */
+        C00000000000000000000003 /* Sparkle */ = {
+            isa = XCSwiftPackageProductDependency;
+            package = C00000000000000000000002 /* Sparkle */;
+            productName = Sparkle;
+        };
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
 		A00000000000000000000006 /* Debug */ = {
@@ -144,17 +163,18 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 19;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = 85LQ36598Q;
+				DEVELOPMENT_TEAM = CS4VHJL8D7;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/Browser-Info.plist";
+                LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
 				INFOPLIST_KEY_CFBundleDisplayName = Eclipse;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
-				MARKETING_VERSION = 0.8.0;
+				MARKETING_VERSION = 0.9.0;
 				PRODUCT_BUNDLE_IDENTIFIER = local.browser.Browser;
 				PRODUCT_MODULE_NAME = Browser;
 				PRODUCT_NAME = Eclipse;
@@ -169,6 +189,7 @@
 		B00000000000000000000009 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+                CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = icon;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
@@ -177,16 +198,17 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 17;
-				DEVELOPMENT_TEAM = 85LQ36598Q;
+				CURRENT_PROJECT_VERSION = 19;
+				DEVELOPMENT_TEAM = CS4VHJL8D7;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/Browser-Info.plist";
+                LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
 				INFOPLIST_KEY_CFBundleDisplayName = Eclipse;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
-				MARKETING_VERSION = 0.8.0;
+				MARKETING_VERSION = 0.9.0;
 				PRODUCT_BUNDLE_IDENTIFIER = local.browser.Browser;
 				PRODUCT_MODULE_NAME = Browser;
 				PRODUCT_NAME = Eclipse;
