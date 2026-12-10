@@ -1,6 +1,7 @@
 #!/bin/bash
 # Renders the Debug app with a throwaway session and writes a PNG of its window.
 # Usage: ./scripts/snapshot.sh out.png [session.json] [delay-seconds]
+# BROWSER_SETTINGS=window:appearance captures the standalone settings window via its real menu command.
 # Optional env: BROWSER_HITTEST="x,y;x,y" logs which view gets a click (to out.png.txt);
 # BROWSER_SWIPE=<dx> feeds a synthetic trackpad swipe (+ = fingers left), BROWSER_SWIPE_END=0 holds it.
 # BROWSER_EVAL='<js>' evaluates JS in the visible page, result in out.png.eval.txt.

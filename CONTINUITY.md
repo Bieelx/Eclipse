@@ -1,6 +1,6 @@
 # Eclipse — leia primeiro para continuar
 
-Atualizado em **09/12/2026**. Este arquivo é o ponto de entrada técnico para qualquer pessoa que retome o projeto.
+Atualizado em **10/12/2026**. Este arquivo é o ponto de entrada técnico para qualquer pessoa que retome o projeto.
 
 ## Transferência entre Macs — 2026-12-09
 
@@ -14,6 +14,32 @@ Atualizado em **09/12/2026**. Este arquivo é o ponto de entrada técnico para q
 - Checks: transfer (inclui concorrência, journal protegido e recuperação), passwords, secure-storage, zen, transfer-app e language. Captura sintética em `build/transfer-preview.png`. Distribuição e instruções: [docs/mac-transfer.md](docs/mac-transfer.md).
 - Limites: sites exigem novo login; não transfere cookies, passkeys, extensões, avatares ou biblioteca. Versões anteriores à 0.9.0 exigem instalação manual inicial. Autorização biométrica real e instalação de atualização entre dois Macs ainda precisam de validação manual.
 - Alterações anteriores do workspace foram preservadas separadamente da entrega.
+
+## Referência Radian — 2026-12-10
+
+- Estudo local das nove categorias de ajustes, menus principais e campo de endereço do Radian 27.5.5. Registro: [docs/radian-study.md](docs/radian-study.md). Capturas privadas ficam em `.local/radian-study/`.
+- `SettingsView` agora tem janela própria por ⌘, e grupos Navegador, Navegação na web e Seus dados. Busca e Abas saíram de Geral; formulários continuam compartilhados com a biblioteca, com as mesmas chaves de preferências. Navegação rola em janelas menores.
+- Busca usa superfície fosca, borda discreta e sombra no campo flutuante. Ajustes de busca incluem ilustração nativa. Miniaturas de materiais acompanham largura disponível e arredondamento, com identificação acessível da seleção.
+- **Decisão revisada a pedido do usuário:** removido o congelamento de largura em `PageContainer`. Agora o viewport acompanha arraste/animação da sidebar e da biblioteca. Hosts de chamadas em segundo plano mantêm dimensões. A mesma WKWebView permanece montada.
+- Checks: build Debug; `check-motion.sh` (larguras intermediárias, resize DOM, viewport final, alternância de sidebar, PiP, minimizar e tela cheia); `check-interaction.sh`; `check-link-preview.sh`; `check-language.sh` — PASS. A checagem aguarda o commit assíncrono das dimensões pelo processo WebKit.
+- Não houve migração de motor nem cópia de recursos do Radian. FPS do YouTube não foi medido; igualdade de fluidez com Chromium ainda exige comparação visual em uso real. Aplicativo de revisão em `build/DerivedData/Build/Products/Debug/Eclipse.app`; `/Applications/Eclipse.app` não substituído.
+
+## Fosco e curvas da sidebar — 2026-12-10
+
+- `SidebarBackdrop` em `Theme.swift`: `NSVisualEffectView` público com `.sidebar`/`.behindWindow`, ou `.windowBackground` no modo fosco. `BrowserWindow` usa janela não opaca, fundo transparente e tinta do Space recalibrada. Prévia e sidebar flutuante amostram `.withinWindow`.
+- Raios nominais contínuos calibrados pela captura do Radian: janela 28 pt, página 34 pt, linhas 12 pt, endereço 18 pt, campo flutuante 24 pt. Mantém multiplicador de arredondamento e demais preferências existentes. A curva observada não prova parâmetros internos idênticos aos do Radian.
+- Preserve a ordem `.clipShape(...).ignoresSafeArea()`: inverter recorta endereço e controles sob a barra de título. Borda da página com 0,5 pt, sem capturar cliques.
+- Corrigido crash preexistente de `SiteThemes.files(for: "")`, revelado com temas automáticos ativos: `labels.indices.dropLast()` evita intervalo negativo. O check de movimento inclui esse caso e a presença do material nativo.
+- Verificação: build Debug; `check-motion.sh` (material nativo, dimensões e viewport final; DOM resize dispensado quando ocluído), `check-titlebar.sh` (clique no conteúdo não verificado sem foco) e `check-transparency.sh` PASS. Este último usa Python do PATH e espera configurável de 12 s para inicialização da página.
+- Referência e limites: [docs/radian-study.md](docs/radian-study.md). Build de revisão em `build/DerivedData/Build/Products/Debug/Eclipse.app`; instalação existente não substituída.
+
+## Release 0.10.0 — 2026-12-10
+
+- Versão 0.10.0, build 20. Inclui interface/ajustes/visual da sidebar, índice de busca local, prévias por pressão prolongada, preservação de mídia/PiP, ajustes de transferência e correções locais anteriores revisadas.
+- A pendência de arraste sob a barra de título registrada na seção de busca foi revalidada com janela ativa: `check-titlebar.sh` PASS, incluindo entrega de clique à página e seleção por arraste. `check-interaction.sh` PASS com 20.000 entradas (204 ms frio, 67 ms pior consulta quente nesta execução).
+- `check-media.sh` PASS. A prévia de links sofreu perda de foco durante a bateria; uma cópia Debug com identificador descartável e assinatura ad hoc passou no check completo. `check-link-preview.sh` aceita `BROWSER_CHECK_APP` para esse isolamento, e o diagnóstico registra foco/estado em falhas externas. O app de distribuição mantém identificador e assinatura originais.
+- DMG e appcast em `dist/release-0.10.0/`, assinados pela identidade e chave de atualização existentes. `check-update.swift` e `check-updater.sh` PASS: chave embarcada, arquivo, versão/URL e rejeição de alterações; não instala atualizações.
+- Notas: [docs/release-0.10.0.md](docs/release-0.10.0.md). Materiais pessoais em `.trash-rescued/` ficam fora do commit e da distribuição.
 
 ## 1. Comece aqui
 
@@ -35,7 +61,7 @@ Não interprete itens de documentos antigos como tarefas atuais sem conferir o c
 | Aplicativo | `Eclipse.app` |
 | Projeto / scheme principal | `Browser.xcodeproj` / `Browser` |
 | Bundle identifier principal | `local.browser.Browser` |
-| Versão configurada | `0.9.0`, build `19` |
+| Versão configurada | `0.10.0`, build `20` |
 | Swift / deployment target | `6.0` / macOS `26.0` |
 | Ambiente observado nesta revisão | macOS `27.0.1` (`26A434`), Xcode `27.0` (`27A266a`) |
 | Runtime macOS 26 | Ainda não validado |
@@ -97,7 +123,7 @@ Restaurar uma sessão não deve carregar todas as páginas. Preserve carregament
 - `DownloadsPopover.swift`, `MiniPlayer.swift`, `PageOverlays.swift`: downloads, mídia e ferramentas sobre a página.
 - `Theme.swift`: medidas, materiais e movimento compartilhados.
 
-A sidebar contém o endereço. O modo foco permite ocultá-la. O histórico anterior registra uma otimização de animação: manter largura da página durante a transição e redimensionar ao concluir, evitando reflow a cada frame. Preserve esse comportamento ao alterar a biblioteca.
+A sidebar contém o endereço. O modo foco permite ocultá-la. Desde 10/12/2026, o viewport acompanha continuamente as dimensões do painel. Isso substitui o congelamento anterior, a pedido do usuário; preserve o ajuste dos hosts visíveis e a estabilidade das chamadas em segundo plano.
 
 ### Serviços por área
 
@@ -362,3 +388,38 @@ Ao terminar uma tarefa, registrar aqui: arquivos alterados, comportamento entreg
 - Miniplayer: X no canto ao passar o mouse; pausa e oculta até a aba tocar de novo (`NowPlaying.dismiss`, carência de 2 s). Sem check automatizado (precisa de áudio real).
 - Campo de comando/nova aba: sugestões do Google via `client=chrome` (UTF-8, idioma do sistema, inclui um site sugerido com título), mantidas enquanto se digita; `CommandRanking` só aceita início de palavra no título ou no host (texto no caminho/consulta não conta). Ordem: site mais provável (host começa com o texto) → até 5 sugestões → até 2 abas → até 3 favoritos/histórico. `check-address.sh` cobre ranking e parsing.
 - Checks executados: address, blocking, motion, sweep, language — PASS. Snapshots de Proteção e da pasta aberta conferidos.
+
+## Vídeo em PiP, player, Jira e passkeys — 2026-11-16
+
+- **PiP pausado descansava a aba (corrigido).** Causa: `keepsAlive` só olhava `requestMediaPlaybackState`; pausar no PiP nativo zerava `isPlayingMedia` em 3 s, a página saía da janela e a varredura de ociosas a descarregava (a janela de PiP sumia junto). Agora `BrowserTab.isInPictureInPicture` (lido da página em `refreshMediaState`) entra em `keepsAlive`. Só vê vídeos do frame principal: o `_isPictureInPictureActive` privado do WebKit devolve falso para vídeo pausado.
+- **PiP que não aparecia.** `PopOutPlayer.nativeScript` devolvia "on" sem conferir; agora espera até 1,5 s pelo modo real e, se o WebKit recusar, cai no painel flutuante. Uma falha dessas foi vista 1 vez em ~30 execuções do check e não se reproduziu; a causa da recusa não foi identificada.
+- **Player da sidebar** aparece para qualquer aba com som (menos reuniões), não só para a lista `mediaSites`.
+- **Pendência conhecida:** depois de voltar do PiP, o WebKit segue informando "playing" para o vídeo pausado, então a aba continua protegida da suspensão. Direção inofensiva; não contornado.
+- `scripts/check-media.sh` (novo, `MediaCheck.swift` + `fixtures/media-server.py` com byte ranges) cobre saída para PiP, player, PiP pausado e retorno. `BROWSER_MEDIA_URL`/`BROWSER_MEDIA_HOST` testam um site real.
+- **Jira desconectando: hipótese, não confirmado.** No Space de trabalho, o banco de prevenção de rastreamento do WebKit (`ResourceLoadStatistics/observations.db`) classifica `atlassian.com` e `microsoftonline.com` como rastreadores, com 16 e 15 remoções de dados; são os domínios que só redirecionam no login único. Ajustes › Privacidade ganhou "Impedir rastreamento entre sites" (ligado por padrão; `_setResourceLoadStatisticsEnabled:` privado, com guarda). Teste: desligar e observar o Jira por alguns dias.
+- **Teams, tela compartilhada:** continua sem reprodução. Develop › "Copy Call Diagnostics" copia o estado dos vídeos, das faixas e da aba no momento da falha.
+- **Passkeys da Apple:** o único caminho oficial é o entitlement `com.apple.developer.web-browser.public-key-credential`, pedido em https://developer.apple.com/contact/request/macos-browsers-passkeys/ pelo Account Holder de uma conta paga; a documentação fala em conta de organização. Com ele o WebKit atende `navigator.credentials` sozinho: basta adicionar a chave em `Config/Browser.entitlements` e desligar "Usar passkeys do Eclipse". Sem perfil de provisionamento com essa capacidade o macOS mata o app ao abrir, então a chave não foi adicionada.
+- Movimento: `ControlHover`, barra de busca e painel do assistente respeitam Reduzir Movimento; o miniplayer cresce a partir da barra inferior.
+- Build local: o certificado do time `85LQ36598Q` não tem chave privada utilizável nesta máquina; os checks rodaram com `CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=` na linha de comando, sem alterar o projeto.
+- `check-link-preview.sh` falha ("target=_blank escaped the preview") com o trabalho em andamento do preview; não investigado nesta sessão.
+
+## ⌘T e orientação da transferência — 2026-12-10
+
+- Preservada e validada a correção local existente em `History.swift`/`CommandField.swift`: busca do histórico fora do MainActor, snapshots imutáveis, cancelamento e resultados locais em estado, sem varrer o histórico durante renderização. A build instalada em `/Applications` é anterior a esse trabalho.
+- `InteractionCheck.swift`: acrescentado limite de 500 ms para a busca sem correspondência em 20 mil entradas. Resultado: 144 ms, com a interface livre. Primeira execução combinada falhou em `silent meeting detached from window`; repetição isolada passou em todos os checks de interação. Essa medição não inclui latência das sugestões pela rede.
+- Usuário confirmou que não havia preenchido senha e confirmação da transferência. `TransferSettingsView.swift` mantém os requisitos de criptografia e agora exibe campos com borda, rótulos persistentes e motivo do botão desabilitado (espaço, tamanho mínimo ou confirmação). Novas orientações traduzidas em `Localizable.xcstrings`.
+- Verificação: build Debug, `check-address.sh`, `check-transfer.sh`, `check-transfer-app.sh` (normal e cofre bloqueado), `check-interaction.sh` e `check-language.sh` passaram. Captura: `build/transfer-guidance.png`.
+- Não substituímos `/Applications/Eclipse.app`. A versão local está em `build/DerivedData/Build/Products/Debug/Eclipse.app`. Transferência física entre dois Macs e autenticação biométrica real continuam sem teste nesta sessão.
+
+## Busca local indexada antes da próxima release — 2026-12-10
+
+- `History.swift`: índice efêmero em actor próprio, fora do MainActor. Normaliza páginas uma vez por mudança de título/URL e reaproveita as demais. Revisões de histórico/favoritos invalidam o índice; chamadas descartam resultados cancelados ou de revisão antiga. Nada novo é gravado no disco.
+- Ranking percorre a biblioteca completa antes de limitar a 6/30 resultados. Domínio/título determinam relevância; favoritos, frequência logarítmica e recência desempataram. Eliminado o corte de 200 candidatos por substring que escondia páginas relevantes atrás de ruído em caminhos de URL.
+- Desempates são preparados por revisão; consultas que ampliam a última palavra reaproveitam todos os candidatos anteriores, sem truncamento. Backspace e mudança de termos voltam ao índice completo. Campo vazio retorna diretamente os primeiros sites preparados.
+- `AddressInput.swift`: `CommandRanking.Page` prepara host e inícios de palavras do título; consulta normalizada uma vez, sem diferença de caixa/acentos. Mantém limites por palavra e ignora ruído em caminhos de URL.
+- `BrowserStore.swift`: prepara índice na inicialização da janela normal. Janelas privadas não iniciam essa preparação.
+- `CommandField.swift`: tarefas independentes para busca local e sugestões online (debounce de 120 ms). Mantém resultados anteriores ainda relevantes durante digitação. Mudanças na biblioteca refazem a consulta; captura a aba selecionada uma vez e evita recalcular listas nos handlers de teclado.
+- Regressões reproduzidas antes da correção: domínio relevante antigo perdido após 300 URLs com caminho semelhante e consulta sem acentos sem resultados. Checks agora cobrem ranking antes do limite, frequência/recência, acentos, título alterado, inclusão/exclusão de favorito, exclusão/limpeza do histórico, cancelamento, limites e digitação/backspace.
+- Verificação final: build Debug, `check-address.sh` e `check-interaction.sh` PASS. Medição em Debug com 20.000 entradas sintéticas: preparação fria + consulta 409 ms; pior consulta de uma sequência de 10 consultas com índice pronto 71 ms. Interface continuou executando enquanto buscava. Uma execução intermediária durante compilação excedeu o teto frio de 500 ms por 0,8 ms; execuções isoladas passaram. Medição não representa latência das sugestões da internet nem teste no Mac do trabalho.
+- Nenhuma release publicada nem aplicativo em `/Applications` substituído. Próximo passo: validar digitação com histórico real antes de preparar a release.
+- Check adicional `check-titlebar.sh` falhou em duas execuções: primeiro `page input drag did not select text`; depois também `window moved or zoomed` e `page input drag moved window`. O check não relatou falha nas verificações de nova aba/envio por ⌘T. A causa da falha de arraste não foi investigada nesta tarefa; é uma pendência explícita antes da release, sem atribuição ao índice de busca.

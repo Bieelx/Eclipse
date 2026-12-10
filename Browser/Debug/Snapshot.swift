@@ -16,6 +16,45 @@ enum Snapshot {
                 return
             }
             var failures: [String] = []
+            if !SiteThemes.files(for: "").isEmpty { failures.append("hostless page received a site theme") }
+            func hasNativeBackdrop(_ view: NSView) -> Bool {
+                if let effect = view as? NSVisualEffectView,
+                   effect.blendingMode == .behindWindow,
+                   effect.material == .sidebar || effect.material == .windowBackground { return true }
+                return view.subviews.contains(where: hasNativeBackdrop)
+            }
+            if window.isOpaque || window.backgroundColor.alphaComponent != 0 {
+                failures.append("window blocks the desktop backdrop")
+            }
+            if !hasNativeBackdrop(window.contentView!.superview!) { failures.append("native frosted backdrop missing") }
+            // Native controls must travel with the sidebar, including a reversal mid-flight.
+            store.commandMode = nil
+            store.isSidebarVisible = true
+            try? await Task.sleep(for: .milliseconds(350))
+            let footprint = store.windowControls
+            if let close = window.standardWindowButton(.closeButton) {
+                withAnimation(Theme.motion) { store.isSidebarVisible = false }
+                var translations: [CGFloat] = []
+                for _ in 0..<24 {
+                    try? await Task.sleep(for: .milliseconds(16))
+                    translations.append(close.layer?.affineTransform().tx ?? 0)
+                }
+                if !close.isHidden { failures.append("collapsed sidebar left native controls visible") }
+                if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                   !translations.contains(where: { $0 < -1 && $0 > -footprint.maxX }) {
+                    failures.append("native controls did not slide with sidebar: \(translations)")
+                }
+                if store.windowControls != footprint { failures.append("sidebar animation changed title-bar metrics") }
+                withAnimation(Theme.motion) { store.isSidebarVisible = true }
+                try? await Task.sleep(for: .milliseconds(60))
+                withAnimation(Theme.motion) { store.isSidebarVisible = false }
+                try? await Task.sleep(for: .milliseconds(60))
+                withAnimation(Theme.motion) { store.isSidebarVisible = true }
+                try? await Task.sleep(for: .milliseconds(500))
+                if close.isHidden || abs(close.layer?.affineTransform().tx ?? 0) > 0.5 {
+                    failures.append("interrupted sidebar animation did not restore native controls")
+                }
+            } else { failures.append("native close control unavailable") }
             let original = store.activeSpace
             store.addSpace()
             let other = store.activeSpace
@@ -28,7 +67,12 @@ enum Snapshot {
             let tab = BrowserTab(url: nil)
             store.insert(tab, after: nil, select: true)
             let webView = tab.loadedWebView(configuration: other.configuration, delegate: store.delegate)
-            webView.loadHTMLString("<body style='background:#181818'><video controls></video></body>", baseURL: nil)
+            webView.loadHTMLString("""
+                <meta name="viewport" content="width=device-width,initial-scale=1">
+                <style>body{background:#181818}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}</style>
+                <main><video controls></video><div>Responsive page</div></main>
+                <script>window.resizeCount=0;addEventListener('resize',()=>window.resizeCount++)</script>
+                """, baseURL: nil)
             try? await Task.sleep(for: .milliseconds(350))
             PopOutPlayer.shared.open(tab)
             let panel = webView.window
@@ -41,8 +85,12 @@ enum Snapshot {
             if tab.isPoppedOut || tab.webView !== webView || webView.window !== window {
                 failures.append("PiP return: popped=\(tab.isPoppedOut), sameView=\(tab.webView === webView), mainWindow=\(webView.window === window)")
             }
-            // The library pushes the page: one resize after the spring lands, never one per frame.
+            // The visible viewport must follow the panel throughout animation, without clipping a frozen page.
             let pageSize = webView.frame.size
+            var pageWasVisible = window.occlusionState.contains(.visible)
+            do {
+                _ = try await webView.evaluateJavaScript("window.resizeCount=0;addEventListener('resize',()=>window.resizeCount++);true")
+            } catch { failures.append("could not install viewport probe: \(error)") }
             /// Widths seen mid-animation, other than the start and end (a sub-pixel landing tail is fine).
             @MainActor func widths(during change: () -> Void) async -> [CGFloat] {
                 let start = webView.frame.width
@@ -51,18 +99,53 @@ enum Snapshot {
                 for _ in 0..<45 {
                     try? await Task.sleep(for: .milliseconds(16))
                     seen.append(webView.frame.width)
+                    pageWasVisible = pageWasVisible && window.occlusionState.contains(.visible)
                 }
                 let end = webView.frame.width
                 return seen.filter { abs($0 - start) > 1 && abs($0 - end) > 1 }
             }
             let opening = await widths { PopOutPlayer.debugStore?.library = .settings }
-            if !opening.isEmpty || webView.frame.width >= pageSize.width - 100 {
-                failures.append("opening settings reflowed the page per frame or did not make room: \(opening)")
+            if (!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && opening.count < 2)
+                || webView.frame.width >= pageSize.width - 100 {
+                failures.append("opening settings did not resize the viewport continuously: \(opening)")
             }
             let closing = await widths { store.library = nil }
-            if !closing.isEmpty || abs(webView.frame.width - pageSize.width) > 1 {
-                failures.append("closing settings reflowed the page per frame or did not restore it: \(closing.sorted())")
+            if (!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && closing.count < 2)
+                || abs(webView.frame.width - pageSize.width) > 1 {
+                failures.append("closing settings did not resize continuously or restore the viewport: \(closing)")
             }
+            let resizeCount = (try? await webView.evaluateJavaScript("window.resizeCount")) as? Int ?? 0
+            // WebKit can defer DOM resize events for a window on another Space or fully covered.
+            let checkedDOMResize = pageWasVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            if checkedDOMResize && resizeCount < 2 {
+                failures.append("page did not receive continuous viewport resize events: count=\(resizeCount)")
+            }
+            let hiding = await widths { withAnimation(Theme.motion) { store.isSidebarVisible = false } }
+            let showing = await widths { withAnimation(Theme.motion) { store.isSidebarVisible = true } }
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && (hiding.count < 2 || showing.count < 2) {
+                failures.append("sidebar toggle did not resize the viewport continuously")
+            }
+            if abs(webView.frame.width - pageSize.width) > 1 { failures.append("sidebar toggle lost original viewport") }
+            // Exercise the native container directly, as a continuous sidebar drag does.
+            if let host = tab.pageView, let container = host.superview as? PageContainer {
+                let originalSize = container.frame.size
+                for delta in [40.0, 120.0, 60.0, 0.0] {
+                    container.setFrameSize(NSSize(width: originalSize.width - delta, height: originalSize.height))
+                    if abs(host.frame.width - container.bounds.width) > 0.5 {
+                        failures.append("page lagged behind container during resize")
+                    }
+                }
+                // WebKit applies viewport messages in its web process after AppKit commits the frame.
+                var viewport = 0.0
+                for _ in 0..<20 {
+                    try? await Task.sleep(for: .milliseconds(25))
+                    viewport = (try? await webView.evaluateJavaScript("window.innerWidth")) as? Double ?? 0
+                    if abs(viewport * webView.pageZoom - webView.bounds.width) <= 2 { break }
+                }
+                if abs(viewport * webView.pageZoom - webView.bounds.width) > 2 {
+                    failures.append("WebKit viewport did not settle: js=\(viewport), native=\(webView.bounds.width), zoom=\(webView.pageZoom)")
+                }
+            } else { failures.append("page container unavailable for resize check") }
             if let pid = tab.contentProcessID {
                 if (BrowserTab.residentBytes(processID: pid) ?? 0) == 0 { failures.append("live page RAM unavailable") }
             } else { failures.append("live page PID unavailable") }
@@ -111,7 +194,7 @@ enum Snapshot {
                 }
                 try? await Task.sleep(for: .milliseconds(500))
             }
-            let result = failures.isEmpty ? "PASS: stable settings viewport, live process RAM, meeting PiP and controls, host boundaries, rapid Space switches, PiP return, minimize/restore, and full-screen round trips" : "FAIL: " + failures.joined(separator: "; ")
+            let result = failures.isEmpty ? "PASS: native frosted backdrop, continuous sidebar/settings viewport (DOM resize \(checkedDOMResize ? "checked" : "skipped while occluded or reduced motion")), live process RAM, meeting PiP and controls, host boundaries, rapid Space switches, PiP return, minimize/restore, and full-screen round trips" : "FAIL: " + failures.joined(separator: "; ")
             try? result.write(toFile: report, atomically: true, encoding: .utf8)
             NSApp.terminate(nil)
         }
@@ -248,16 +331,18 @@ enum Snapshot {
                 NSApp.terminate(nil)
                 return
             }
-            let tab = BrowserTab(url: URL(string: "about:blank"))
+            let tab = BrowserTab(url: nil)
             store.commandMode = nil // a fresh session starts on a blank tab with the new-tab field open
             store.insert(tab, after: nil, select: true)
             let webView = tab.loadedWebView(configuration: store.activeSpace.configuration, delegate: store.delegate)
-            try? await Task.sleep(for: .milliseconds(800)) // after the tab's own about:blank load
             webView.loadHTMLString("""
                 <input id=q value="hello world" style="position:fixed;top:2px;left:20px;width:300px;height:30px">
                 <script>window.log=[];for(const e of ['mousedown','dblclick'])q.addEventListener(e,()=>log.push(e))</script>
                 """, baseURL: nil)
-            try? await Task.sleep(for: .milliseconds(1500))
+            for _ in 0..<80 {
+                if (try? await webView.evaluateJavaScript("!!document.getElementById('q')")) as? Bool == true { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
             NSApp.activate() // an inactive window spends the first click on activation
             window.makeKeyAndOrderFront(nil)
             try? await Task.sleep(for: .milliseconds(300))
@@ -266,7 +351,7 @@ enum Snapshot {
             let hit = window.contentView?.superview?.hitTest(point)
             let before = window.frame
             for clicks in 1...2 {
-                func event(_ type: NSEvent.EventType) -> NSEvent? {
+                @MainActor func event(_ type: NSEvent.EventType) -> NSEvent? {
                     .mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)
                 }
@@ -281,6 +366,23 @@ enum Snapshot {
             if window.frame != before { failures.append("window moved or zoomed \(before) -> \(window.frame)") }
             // macOS won't hand an inactive window the click while the user works in another app.
             if window.isKeyWindow, !log.contains("dblclick") { failures.append("page got [\(log)], hit \(hit.map { String(describing: type(of: $0)) } ?? "nil")") }
+            // Dragging the page's input must select text rather than moving the window.
+            _ = try? await webView.evaluateJavaScript("q.focus();q.setSelectionRange(0,0)")
+            let end = NSPoint(x: point.x + 100, y: point.y)
+            @MainActor func dragEvent(_ type: NSEvent.EventType, at location: NSPoint) -> NSEvent? {
+                .mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            }
+            if let down = dragEvent(.leftMouseDown, at: point),
+               let drag = dragEvent(.leftMouseDragged, at: end), let up = dragEvent(.leftMouseUp, at: end) {
+                NSApp.postEvent(drag, atStart: false)
+                NSApp.postEvent(up, atStart: false)
+                window.sendEvent(down)
+                try? await Task.sleep(for: .milliseconds(400))
+                let selected = (try? await webView.evaluateJavaScript("q.selectionEnd > q.selectionStart")) as? Bool
+                if window.isKeyWindow, selected != true { failures.append("page input drag did not select text") }
+                if window.frame != before { failures.append("page input drag moved window") }
+            }
             // ⌘T opens the floating field only; the tab appears once something is submitted.
             store.commandMode = nil
             let count = store.activeSpace.tabs.count
@@ -299,12 +401,24 @@ enum Snapshot {
     private static func setPreviewSettings(_ section: String) {
         var values = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
         values["settings.sidebarTab"] = section
+        values["settings.tab"] = section
         UserDefaults.standard.setVolatileDomain(values, forName: UserDefaults.argumentDomain)
     }
 
     static func scheduleIfRequested() {
         if let report = ProcessInfo.processInfo.environment["BROWSER_TRANSFER_CHECK"], SecureStorage.isTestRun {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { TransferCheck.run(report: report) }
+        }
+        if let report = ProcessInfo.processInfo.environment["BROWSER_INTERACTION_CHECK"],
+           ProcessInfo.processInfo.environment["BROWSER_SESSION"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { InteractionCheck.run(report: report) }
+            return
+        }
+        if let report = ProcessInfo.processInfo.environment["BROWSER_MEDIA_CHECK"],
+           let port = ProcessInfo.processInfo.environment["BROWSER_MEDIA_PORT"].flatMap(Int.init),
+           ProcessInfo.processInfo.environment["BROWSER_SESSION"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MediaCheck.run(report: report, port: port) }
+            return
         }
         if let report = ProcessInfo.processInfo.environment["BROWSER_LINK_PREVIEW_CHECK"],
            ProcessInfo.processInfo.environment["BROWSER_SESSION"] != nil {
@@ -414,8 +528,17 @@ enum Snapshot {
             NSApp.appearance = NSAppearance(named: look == "light" ? .aqua : .darkAqua)
         }
         if let tab = ProcessInfo.processInfo.environment["BROWSER_SETTINGS"], !tab.isEmpty {
-            setPreviewSettings(tab) // general, spaces, appearance, privacy
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay - 2) { PopOutPlayer.debugStore?.library = .settings }
+            let standalone = tab.hasPrefix("window:")
+            setPreviewSettings(standalone ? String(tab.dropFirst(7)) : tab)
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0.5, delay - 2)) {
+                if standalone {
+                    guard let menu = NSApp.mainMenu?.items.compactMap(\.submenu).first(where: { menu in
+                        menu.items.contains { $0.title == String(localized: "Settings…") }
+                    }),
+                          let index = menu.items.firstIndex(where: { $0.title == String(localized: "Settings…") }) else { return }
+                    menu.performActionForItem(at: index)
+                } else { PopOutPlayer.debugStore?.library = .settings }
+            }
         }
         // BROWSER_LIBRARY=<section>[:<settings section>] opens the sidebar library, e.g. "settings:general".
         if let value = ProcessInfo.processInfo.environment["BROWSER_LIBRARY"], !value.isEmpty {
@@ -483,7 +606,10 @@ enum Snapshot {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             // Floating panels (picture in picture) are written next to the main shot.
-            let main = NSApp.windows.first { $0.isVisible && !($0 is NSPanel) && $0.toolbar != nil }
+            let standalone = env["BROWSER_SETTINGS"]?.hasPrefix("window:") == true
+            let main = NSApp.windows.first {
+                $0.isVisible && (standalone ? $0.title == String(localized: "Settings") : !($0 is NSPanel) && $0.toolbar != nil)
+            }
             for (i, panel) in NSApp.windows.filter({ $0.isVisible && $0 !== main && $0.contentView != nil }).enumerated() {
                 // Web content is drawn out of process; cacheDisplay renders it black, so ask WebKit.
                 if let webView = panel.contentView as? WKWebView {

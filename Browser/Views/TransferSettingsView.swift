@@ -36,8 +36,26 @@ struct TransferSettingsView: View {
                     Text("The password vault is shared by all spaces. This includes every saved account, even accounts outside the selected spaces. Requires Touch ID or your Mac password.")
                         .foregroundStyle(.secondary)
                 }
-                SecureField("Transfer password (at least 12 characters)", text: $exportPassword)
-                SecureField("Confirm transfer password", text: $confirmation)
+                LabeledContent("Transfer password") {
+                    SecureField("Transfer password (at least 12 characters)", text: $exportPassword)
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                }
+                LabeledContent("Confirm transfer password") {
+                    SecureField("Confirm transfer password", text: $confirmation)
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                }
+                if selected.isEmpty {
+                    Text("Select at least one space to transfer.")
+                        .foregroundStyle(.secondary)
+                } else if exportPassword.count < 12 {
+                    Text("Create a transfer password with at least 12 characters and confirm it to enable copying.")
+                        .foregroundStyle(.secondary)
+                } else if exportPassword != confirmation {
+                    Text("Repeat the same transfer password in the confirmation field to enable copying.")
+                        .foregroundStyle(.secondary)
+                }
                 Button("Copy encrypted transfer", systemImage: "doc.on.doc") { export() }
                     .disabled(selected.isEmpty || exportPassword.count < 12 || exportPassword != confirmation)
             }

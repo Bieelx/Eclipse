@@ -17,6 +17,7 @@ enum BrowserSettings {
     static let webInspectorKey = "settings.webInspector"
     static let cleanLinksKey = "settings.cleanLinks"
     static let autoSiteThemesKey = "settings.autoSiteThemes"
+    static let preventCrossSiteTrackingKey = "settings.preventCrossSiteTracking"
 
     private static func bool(_ key: String, _ fallback: Bool) -> Bool {
         UserDefaults.standard.object(forKey: key) as? Bool ?? fallback
@@ -26,6 +27,9 @@ enum BrowserSettings {
     static var cleanLinks: Bool { bool(cleanLinksKey, true) }
     /// Sites with a ready-made see-through theme (YouTube, GitHub, Gemini…) use it without asking.
     static var autoSiteThemes: Bool { bool(autoSiteThemesKey, false) }
+    /// WebKit's tracking prevention, Safari's "Prevent cross-site tracking". It also deletes the cookies
+    /// of domains that only ever redirect (single sign-on hops), which signs some work sites out.
+    static var preventCrossSiteTracking: Bool { bool(preventCrossSiteTrackingKey, true) }
     static var confirmQuit: Bool { bool(confirmQuitKey, false) }
     static var clearDataOnQuit: Bool { bool(clearDataOnQuitKey, false) }
     static var javaScript: Bool { bool(javaScriptKey, true) }
@@ -51,6 +55,11 @@ enum BrowserSettings {
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = !blockPopups
         configuration.preferences.minimumFontSize = minimumFontSize
         configuration.mediaTypesRequiringUserActionForPlayback = autoplay.mediaTypes
+        // Private WebKit switch, guarded: a WebKit without it keeps tracking prevention on.
+        let dataStore = configuration.websiteDataStore
+        if dataStore.responds(to: NSSelectorFromString("_setResourceLoadStatisticsEnabled:")) {
+            dataStore.setValue(preventCrossSiteTracking, forKey: "resourceLoadStatisticsEnabled")
+        }
     }
 
     // MARK: Default browser

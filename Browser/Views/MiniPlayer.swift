@@ -20,7 +20,8 @@ struct MiniPlayer: View {
             Color.clear.frame(height: 0)
             if let info = player.info, let tab = player.tab(in: store), tab.id != store.selectedTab?.id {
                 card(info, tab: tab)
-                    .transition(.opacity)
+                    // Rises from the bottom bar it sits on, instead of fading in place.
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94, anchor: .bottom)))
                     .onDisappear { hovering = false; controlsFocused = false }
             }
         }

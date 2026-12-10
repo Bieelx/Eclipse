@@ -96,6 +96,8 @@ final class BrowserStore {
         Task { await TrackerBlocker.shared.setup(with: self) }
         guard !isPrivate, persistsSession else { return }
         Self.main = self
+        // Prepare the local command index during startup, before the first ⌘T keystroke.
+        Task { _ = await Library.shared.search("", limit: 6) }
         save()
         #if DEBUG
         PopOutPlayer.debugStore = self
@@ -508,13 +510,18 @@ final class BrowserStore {
         let now = Date()
         for space in spaces {
             for tab in space.allTabs where tab.isLoaded && tab.id != selectedTab?.id
-                && tab.id != splitTab(in: activeSpace)?.id && !tab.isPoppedOut && !tab.isCapturing
+                && tab.id != splitTab(in: activeSpace)?.id && !tab.isPoppedOut && !tab.keepsAlive
                 && now.timeIntervalSince(tab.lastActive) > timeout {
                 // Keep anything playing audio/video or using camera/mic.
                 guard let webView = tab.webView,
                       await webView.requestMediaPlaybackState() != .playing,
                       webView.cameraCaptureState == .none, webView.microphoneCaptureState == .none
                 else { continue }
+                // The media query yields: selection, PiP, capture and even the page may change.
+                guard tab.webView === webView, tab.id != selectedTab?.id,
+                      tab.id != splitTab(in: activeSpace)?.id, !tab.isPoppedOut, !tab.keepsAlive,
+                      webView.cameraCaptureState == .none, webView.microphoneCaptureState == .none,
+                      Date().timeIntervalSince(tab.lastActive) > timeout else { continue }
                 tab.unload()
             }
         }

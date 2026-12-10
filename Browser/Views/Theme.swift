@@ -11,35 +11,33 @@ enum Theme {
 
     /// Sidebar side margin and content leading inset in focus mode.
     static let windowInset: CGFloat = 8
-    static let panelRadius: CGFloat = 18
+    static let panelRadius: CGFloat = 34
     static let rowHeight: CGFloat = 34
-    static let rowRadius: CGFloat = 10
+    static let rowRadius: CGFloat = 12
     static let controlSize: CGFloat = 34
     static let floatingMargin: CGFloat = 12
     /// NSTableView keeps ~this much padding at each row edge that SwiftUI can't remove; offset it so
     /// tab rows line up with the Essentials tiles and the bottom bar.
     static let listInsetCompensation: CGFloat = 6
 
-    /// The content panel follows the window's corner curve (inset-aware), never a guessed radius.
-    /// At the default roundness and above the panel follows the window's own corner curve; below
-    /// it, a fixed smaller radius.
-    static func panelShape(_ roundness: CGFloat) -> ConcentricRectangle {
-        let radius = panelRadius * roundness
-        return ConcentricRectangle(corners: roundness >= 1 ? .concentric(minimum: .fixed(radius)) : .fixed(radius),
-                                   isUniform: true)
+    /// Continuous curves calibrated against Radian's 2× silhouette (visible extents ~32/40 pt).
+    /// SwiftUI's continuous curve extends beyond the nominal corner radius.
+    static let windowRadius: CGFloat = 28
+
+    static func windowShape(_ roundness: CGFloat) -> RoundedRectangle {
+        RoundedRectangle(cornerRadius: windowRadius * roundness, style: .continuous)
     }
 
-    /// Material under the sidebar and window chrome. Liquid lets the desktop through like the
-    /// references; Frosted is the opaque, quieter option.
-    static func backdropMaterial(_ material: SidebarMaterial) -> Material {
-        material == .liquid ? .ultraThinMaterial : .thickMaterial
+    static func panelShape(_ roundness: CGFloat) -> RoundedRectangle {
+        RoundedRectangle(cornerRadius: panelRadius * roundness, style: .continuous)
     }
 
     /// Window backdrop tint from the "transparency" preference (0 = solid tint, 1 = mostly desktop).
-    /// Black and graphite need a much stronger wash than colours to actually read as black.
+    /// Keep the wash light enough for the native backdrop's blur and ambient colour to remain visible.
     static func backdropTintOpacity(_ transparency: Double, dark: Bool, space: Space? = nil) -> Double {
-        if let space, SpaceTheme(space: space).isNeutralDark { return 0.3 + 0.65 * (1 - transparency) }
-        return dark ? 0.05 + 0.75 * (1 - transparency) : 0.02 + 0.45 * (1 - transparency)
+        let tint = 1 - min(1, max(0, transparency))
+        if let space, SpaceTheme(space: space).isNeutralDark { return 0.28 + 0.24 * tint }
+        return dark ? 0.04 + 0.30 * tint : 0.02 + 0.24 * tint
     }
 
     /// Dark Spaces (black, graphite, deep colours) keep the sidebar in dark appearance so text stays
@@ -232,6 +230,31 @@ extension EnvironmentValues {
     @Entry var roundness: CGFloat = 1
 }
 
+/// Samples windows and desktop behind this window rather than blurring the browser's own content.
+/// AppKit supplies the frosted material and the Reduce Transparency accessibility fallback.
+struct SidebarBackdrop: NSViewRepresentable {
+    var material: SidebarMaterial
+    var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        updateNSView(view, context: context)
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        let dark = context.environment.colorScheme == .dark
+        let contrast = context.environment.colorSchemeContrast == .increased
+        let appearance: NSAppearance.Name = contrast
+            ? (dark ? .accessibilityHighContrastDarkAqua : .accessibilityHighContrastAqua)
+            : (dark ? .darkAqua : .aqua)
+        view.appearance = NSAppearance(named: appearance)
+        view.material = material == .liquid ? .sidebar : .windowBackground
+        view.blendingMode = blendingMode
+        view.state = .followsWindowActiveState
+    }
+}
+
 /// Background helper view that never takes clicks; it only observes or reports.
 final class PassthroughView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -272,6 +295,7 @@ private struct ControlHover: ViewModifier {
     let hovering: Bool
     let base: Color
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         // Opacity, not a colour swap: a new colour counts as new content for `.symbolEffect(.replace)`,
@@ -280,8 +304,8 @@ private struct ControlHover: ViewModifier {
             .foregroundStyle(base)
             .opacity(hovering ? 1 : 0.8)
             .shadow(color: .white.opacity(hovering && scheme == .dark ? 0.45 : 0), radius: 3)
-            .scaleEffect(hovering ? 1.08 : 1)
-            .animation(.spring(duration: 0.45, bounce: 0.2), value: hovering)
+            .scaleEffect(hovering && !reduceMotion ? 1.08 : 1)
+            .animation(reduceMotion ? Theme.fade : .spring(duration: 0.45, bounce: 0.2), value: hovering)
     }
 }
 

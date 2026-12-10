@@ -18,6 +18,7 @@ struct BrowserApp: App {
                 .task { AppUpdates.shared.start(); await ExtensionManager.shared.start(store) }
         }
         .windowStyle(.hiddenTitleBar)
+        .windowBackgroundDragBehavior(.disabled)
         .commands {
             BrowserCommands(main: store)
             ExtensionCommands()
@@ -28,14 +29,14 @@ struct BrowserApp: App {
             PrivateWindowRoot()
         }
         .windowStyle(.hiddenTitleBar)
+        .windowBackgroundDragBehavior(.disabled)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
 
-        WindowGroup("Eclipse", id: "link-preview-window", for: UUID.self) { $id in
-            if let id { LinkPreviewWindowRoot(id: id) }
+        Window("Settings", id: "settings") {
+            SettingsView().environment(store)
         }
-        .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1100, height: 760)
+        .defaultSize(width: 920, height: 700)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
 
@@ -92,7 +93,7 @@ struct BrowserCommands: Commands {
     var body: some Commands {
         CommandGroup(after: .appInfo) { CheckForUpdatesButton() }
         CommandGroup(replacing: .appSettings) {
-            Button("Settings…") { store.library = .settings }.keyboardShortcut(",")
+            Button("Settings…") { openWindow(id: "settings") }.keyboardShortcut(",")
         }
         CommandGroup(replacing: .newItem) {
             Button("New Tab") { store.newTab() }.keyboardShortcut("t")
@@ -219,6 +220,8 @@ struct BrowserCommands: Commands {
             Button("Reload Without Cache") { DeveloperTools.target(for: tab)?.reloadFromOrigin() }
                 .keyboardShortcut("r", modifiers: [.command, .option])
                 .disabled(!canInspect)
+            Button("Copy Call Diagnostics") { PageTools.copyCallDiagnostics(tab) }
+                .disabled(tab?.isMeetingSite != true || !hasPage)
         }
         CommandMenu("Spaces") {
             Button("Next Space") { store.switchSpace(by: 1) }.keyboardShortcut(.rightArrow, modifiers: [.command, .option])

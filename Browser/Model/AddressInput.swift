@@ -204,30 +204,50 @@ nonisolated enum SearchSuggestions {
 /// of the title or a part of the host; matches buried in a URL's path or query don't count, since
 /// those made every open tab show up for any letter. nil means "don't show".
 nonisolated enum CommandRanking {
-    static func score(_ query: String, title: String, url: URL?) -> Int? {
-        let words = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !words.isEmpty else { return nil }
-        let host = (url?.host() ?? "").lowercased().replacing(#/^www\./#, with: "")
-        let lowerTitle = title.lowercased()
-        let labels = host.split(separator: ".")
-        /// Found where a word begins (start, or after a non-alphanumeric), so "lo-fi" and "fi" match "Lo-fi".
-        func startsWord(_ word: String) -> Bool {
-            var from = lowerTitle.startIndex
-            while let range = lowerTitle.range(of: word, range: from..<lowerTitle.endIndex) {
-                if range.lowerBound == lowerTitle.startIndex
-                    || !lowerTitle[lowerTitle.index(before: range.lowerBound)].isLetter
-                    && !lowerTitle[lowerTitle.index(before: range.lowerBound)].isNumber { return true }
-                from = lowerTitle.index(after: range.lowerBound)
+    static func words(_ query: String) -> [String] {
+        normalized(query).split(whereSeparator: \.isWhitespace).map(String.init)
+    }
+
+    private static func normalized(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    /// Prepare once per page change, rather than parsing URLs and folding titles for each key.
+    struct Page: Sendable {
+        private let host: String
+        private let labels: [Substring]
+        private let title: String
+        private let wordStarts: [String.Index]
+
+        init(title: String, url: URL?) {
+            let host = CommandRanking.normalized(url?.host() ?? "")
+            self.host = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            labels = self.host.split(separator: ".")
+            self.title = CommandRanking.normalized(title)
+            var starts: [String.Index] = []
+            var boundary = true
+            for index in self.title.indices {
+                let character = self.title[index]
+                if boundary && (character.isLetter || character.isNumber) { starts.append(index) }
+                boundary = !character.isLetter && !character.isNumber
             }
-            return false
+            wordStarts = starts
         }
-        var score = 0
-        for word in words {
-            if host.hasPrefix(word) { score += 100 }
-            else if startsWord(word) { score += 50 }
-            else if labels.contains(where: { $0.hasPrefix(word) }) { score += 40 }
-            else { return nil }
+
+        func score(_ words: [String]) -> Int? {
+            guard !words.isEmpty else { return nil }
+            var score = 0
+            for word in words {
+                if host.hasPrefix(word) { score += 100 }
+                else if wordStarts.contains(where: { title[$0...].hasPrefix(word) }) { score += 50 }
+                else if labels.contains(where: { $0.hasPrefix(word) }) { score += 40 }
+                else { return nil }
+            }
+            return score / words.count
         }
-        return score / words.count
+    }
+
+    static func score(_ query: String, title: String, url: URL?) -> Int? {
+        Page(title: title, url: url).score(words(query))
     }
 }

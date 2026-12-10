@@ -42,3 +42,15 @@ Do not clear website data, rewrite SDP, disable codecs, or change global GPU pre
 - Idle unloading excludes floating pages, the split page, and capture sessions. The Open Pages controls also protect calls and playing media.
 - The isolated `scripts/check-motion.sh` check covers live process RAM, unchanged settings viewport, meeting-window ownership, controls, return, and meeting-host boundaries. It does not connect to a real meeting.
 - Incoming screen sharing remains unverified; these changes do not establish a fix for the receiver issue above.
+
+## Capture tool (2026-11-16)
+
+Develop → Copy Call Diagnostics (enabled on meeting sites) copies the video elements, their tracks, decoded frame counts, page visibility and the tab's attachment state. Use it while the shared screen is missing, before leaving the call. A live track with `frames` not advancing points at decoding; no element for the share points at Teams' subscription.
+
+## Observed on 2026-11-24
+
+- Same meeting, same share: Safari showed it; Eclipse showed "leave and rejoin". The failure is specific to Eclipse, not WebKit or Teams alone.
+- One `RTCPeerConnection` reached `connected` with 1 audio and 11 video transceivers (mids 0–11). Teams logged repeated `{"isTrusted":true}` / `{"isTrusted":false}` errors at `teams.cloud.microsoft:33`; a window `unhandledrejection` listener added from the console never saw them.
+- GPU process logs had no video decode or VideoToolbox errors.
+- No extensions installed and no site look/see-through active for Teams. The blocker was on for Teams (network rules, cosmetic hiding, scriptlets). Network rules only hit Microsoft telemetry (`browser.events.data.microsoft.com`) and third-party pings. The page-world shims (Notifications, Passkeys) also differ from Safari.
+- Next: turn off protection for the Teams host and retest, then narrow it down.

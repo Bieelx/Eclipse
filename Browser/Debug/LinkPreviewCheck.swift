@@ -44,6 +44,11 @@ enum LinkPreviewCheck {
             await pause(300)
             // loadHTMLString may report about:blank; the source model still represents this host.
             source.url = url
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+            window.makeFirstResponder(webView)
+            await pause(300)
+            check(window.isKeyWindow, "test window did not become key")
             func event(_ type: NSEvent.EventType, offset: CGFloat = 0, modifiers: NSEvent.ModifierFlags = []) {
                 let local = NSPoint(x: 100 + offset, y: webView.isFlipped ? 100 : webView.bounds.height - 100)
                 let point = webView.convert(local, to: nil)
@@ -65,31 +70,26 @@ enum LinkPreviewCheck {
             await pause(800)
             event(.leftMouseUp)
             await pause(300)
-            check(store.linkPreview == nil, "held mouse button opened an internal link preview")
+            check(store.linkPreview != nil, "long click did not open the internal preview")
             check(source.webView === webView && source.url == url, "source page changed")
-            check((try? await webView.evaluateJavaScript("window.clicks")) as? Int == (shortClicks ?? 0) + 1,
-                  "held mouse button swallowed the normal click")
-
-            guard let sensor = webView as? LinkPreviewWebView else { return }
-            sensor.hoveredLink = URL(string: "http://127.0.0.1:9/destination")!
-            sensor.hoveredPage = webView.url
-            sensor.trackContact(count: 0, position: nil)
-            sensor.trackContact(count: 1, position: NSPoint(x: 20, y: 20))
-            await pause(700)
-            check(store.linkPreview != nil, "stationary contact did not open the internal link preview")
-            sensor.trackContact(count: 0, position: nil)
+            check((try? await webView.evaluateJavaScript("window.clicks")) as? Int == shortClicks,
+                  "long click also reached the page")
 
             if let preview = store.linkPreview {
                 let page = preview.loadedWebView(configuration: store.activeSpace.configuration, delegate: store.delegate)
                 check(store.tab(for: page) === preview, "preview is missing from delegate lookup")
-                let id = store.detachLinkPreview()
-                let detached = id.flatMap { LinkPreviewWindows.stores[$0] }
-                check(detached?.selectedTab === preview && preview.webView === page, "detach recreated the page")
-                check(detached?.activeSpace.configuration.websiteDataStore === store.activeSpace.configuration.websiteDataStore,
-                      "detach changed the website profile")
-                check(detached?.persistsSession == false && BrowserStore.main === store, "detach replaced the main session")
-                detached?.closeAll()
-                if let id { LinkPreviewWindows.stores.removeValue(forKey: id) }
+                let tabs = store.activeSpace.tabs.count
+                let windows = NSApp.windows.filter { $0.isVisible }.count
+                store.expandLinkPreview()
+                await pause(350) // beyond the normal preview close/unload delay
+                check(store.linkPreview == nil && store.selectedTab === preview, "expand did not select the preview tab")
+                check(store.activeSpace.tabs.count == tabs + 1 && preview.webView === page && preview.isLoaded,
+                      "expand recreated or unloaded the page")
+                check(NSApp.windows.filter { $0.isVisible }.count == windows, "expand opened a window")
+                check(page.navigationDelegate === store.delegate, "expand changed the page delegate")
+                check(page.window === window, "expanded page did not attach to the original window: page=\(String(describing: page.window)), host=\(String(describing: preview.pageView?.superview)), selected=\(store.selectedTab === preview)")
+                store.close(preview)
+                store.select(source)
             }
             await pause()
             event(.leftMouseDown)
@@ -100,16 +100,15 @@ enum LinkPreviewCheck {
             await pause()
             check(store.linkPreview == nil, "drag opened a preview")
 
-            sensor.trackContact(count: 1, position: NSPoint(x: 20, y: 20))
-            await pause(100)
-            sensor.trackContact(count: 0, position: nil)
-            await pause(600)
-            check(store.linkPreview == nil, "lifting a finger did not cancel the hold")
-            sensor.trackContact(count: 2, position: NSPoint(x: 20, y: 20))
-            sensor.trackContact(count: 1, position: NSPoint(x: 20, y: 20))
-            await pause(650)
-            check(store.linkPreview == nil, "two-finger scroll became a hold")
-            sensor.trackContact(count: 0, position: nil)
+            // Pointer movement alone (including a resting trackpad finger) must not start a hold.
+            event(.mouseMoved)
+            await pause(700)
+            check(store.linkPreview == nil, "hover opened a preview")
+            event(.leftMouseDown, modifiers: .shift)
+            await pause(700)
+            event(.leftMouseUp, modifiers: .shift)
+            await pause()
+            check(store.linkPreview == nil, "modified long click opened a preview")
 
             let destination = "https://www.youtube.com/watch?v=preview-test"
             _ = try? await webView.evaluateJavaScript("document.getElementById('link').href = '\(destination)'")
@@ -117,7 +116,8 @@ enum LinkPreviewCheck {
             await pause(80)
             event(.leftMouseUp)
             await pause(400)
-            check(store.linkPreview?.url?.host() == "www.youtube.com", "external click did not open a preview")
+            let externalState = (try? await webView.evaluateJavaScript("JSON.stringify({clicks:window.clicks,href:document.getElementById('link')?.href,selection:String(getSelection())})")) as? String ?? "no document"
+            check(store.linkPreview?.url?.host() == "www.youtube.com", "external click did not open a preview: key=\(window.isKeyWindow), eligible=\(LinkPreviewGesture.source(in: webView) != nil), selected=\(store.selectedTab === source), command=\(String(describing: store.commandMode)), page=\(externalState)")
             check(source.url == url, "external click navigated the original page")
             store.closeLinkPreview()
             await pause(250)
@@ -127,7 +127,7 @@ enum LinkPreviewCheck {
             await pause(80)
             event(.leftMouseUp)
             await pause(400)
-            check(store.linkPreview != nil && store.activeSpace.tabs.count == tabs, "target=_blank escaped the preview")
+            check(store.linkPreview != nil && store.activeSpace.tabs.count == tabs, "target=_blank escaped the preview: key=\(window.isKeyWindow), eligible=\(LinkPreviewGesture.source(in: webView) != nil), tabs=\(store.activeSpace.tabs.count)/\(tabs)")
             store.closeLinkPreview()
             await pause(250)
             event(.leftMouseDown, modifiers: .command)
@@ -150,16 +150,10 @@ enum LinkPreviewCheck {
             event(.leftMouseUp)
             await pause()
             check(store.linkPreview == nil, "excluded host opened a preview")
-            sensor.hoveredLink = URL(string: destination)
-            sensor.hoveredPage = webView.url
-            sensor.trackContact(count: 1, position: NSPoint(x: 20, y: 20))
-            await pause(650)
-            sensor.trackContact(count: 0, position: nil)
-            check(store.linkPreview == nil, "excluded host accepted trackpad contact")
             store.openLinkPreview(URL(string: "https://example.com")!, from: source)
             store.closeSelectedTab()
             check(store.linkPreview == nil && store.selectedTab === source, "close command closed the original tab")
-            let result = failures.isEmpty ? "PASS: internal clicks, trackpad hold/cancellation, external links, target=_blank, Cmd-click, exclusion and detach"
+            let result = failures.isEmpty ? "PASS: short/long clicks, hover and drag cancellation, external links, target=_blank, Cmd-click, exclusion and expansion into the same window"
                 : failures.map { "FAIL: " + $0 }.joined(separator: "\n")
             try? result.write(toFile: report, atomically: true, encoding: .utf8)
             restoreDefaults()

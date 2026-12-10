@@ -33,9 +33,12 @@ final class Library {
     static let shared = Library()
     static let historyLimit = 20_000, archiveLimit = 500
 
-    private(set) var history: [HistoryEntry]
-    private(set) var bookmarks: [Bookmark]
+    private(set) var history: [HistoryEntry] { didSet { searchRevision &+= 1 } }
+    private(set) var bookmarks: [Bookmark] { didSet { searchRevision &+= 1 } }
     private(set) var archived: [ArchivedTab]
+
+    private(set) var searchRevision = 0
+    @ObservationIgnored private let searchIndex = LibrarySearchIndex()
 
     @ObservationIgnored private var saveTasks: [String: Task<Void, Never>] = [:]
 
@@ -169,37 +172,103 @@ final class Library {
 
     // MARK: Search
 
-    struct Match: Identifiable, Hashable {
-        enum Kind { case bookmark, history }
+    nonisolated struct Match: Identifiable, Hashable, Sendable {
+        enum Kind: Sendable { case bookmark, history }
         let kind: Kind
         let url: URL
         let title: String
         var id: String { url.absoluteString }
     }
 
-    /// Bookmarks first, then history by visits and recency; every word must match title or URL.
-    /// An empty query matches everything: the user's own most-used sites.
-    func search(_ query: String, limit: Int) -> [Match] {
-        let words = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
-        func matches(_ url: URL, _ title: String) -> Bool {
-            let text = (title + " " + url.absoluteString).lowercased()
-            return words.allSatisfy(text.contains)
+    /// Rank the complete library before limiting; never let URL-path noise hide a relevant page.
+    func search(_ query: String, limit: Int) async -> [Match] {
+        while !Task.isCancelled {
+            let revision = searchRevision
+            let matches = await searchIndex.search(query, limit: limit, revision: revision,
+                                                   bookmarks: bookmarks, history: history)
+            guard !Task.isCancelled else { return [] }
+            if revision == searchRevision { return matches }
         }
-        var seen = Set<URL>(), result: [Match] = []
-        for b in bookmarks where matches(b.url, b.title) && seen.insert(b.url).inserted {
-            result.append(Match(kind: .bookmark, url: b.url, title: b.title))
-            if result.count >= limit { return result }
+        return []
+    }
+}
+
+/// In-memory only: prepares changed pages off the main actor and reuses them across keystrokes.
+/// The encrypted history files remain the source of truth; deleted pages leave the next revision.
+private actor LibrarySearchIndex {
+    private struct Entry {
+        let match: Library.Match
+        let page: CommandRanking.Page
+        let usage: Double
+    }
+    private var revision: Int?
+    private var entries: [Entry] = []
+    private var lastWords: [String] = []
+    private var lastCandidates: [Int] = []
+
+    func search(_ query: String, limit: Int, revision: Int,
+                bookmarks: [Bookmark], history: [HistoryEntry]) -> [Library.Match] {
+        guard limit > 0, !Task.isCancelled else { return [] }
+        if self.revision != revision {
+            let previous = Dictionary(entries.map { ($0.match.url, $0) }, uniquingKeysWith: { a, _ in a })
+            var updated: [Entry] = [], seen = Set<URL>()
+            let now = Date()
+            let visits = Dictionary(history.map { ($0.url, $0) }, uniquingKeysWith: { a, _ in a })
+            func append(_ match: Library.Match, visits: Int, date: Date) {
+                guard seen.insert(match.url).inserted else { return }
+                let old = previous[match.url]
+                let page: CommandRanking.Page
+                if let old, old.match.title == match.title { page = old.page }
+                else { page = CommandRanking.Page(title: match.title, url: match.url) }
+                let usage = log2(Double(max(1, visits)) + 1) * 4 + min(date, now).timeIntervalSinceReferenceDate / 604_800
+                updated.append(Entry(match: match, page: page, usage: usage))
+            }
+            for bookmark in bookmarks {
+                guard !Task.isCancelled else { return [] }
+                let visit = visits[bookmark.url]
+                append(.init(kind: .bookmark, url: bookmark.url, title: bookmark.title),
+                       visits: visit?.visits ?? 1, date: visit?.date ?? bookmark.date)
+            }
+            for visit in history {
+                guard !Task.isCancelled else { return [] }
+                append(.init(kind: .history, url: visit.url, title: visit.title), visits: visit.visits, date: visit.date)
+            }
+            // Pre-sort tie breakers once per revision, not for every matching page on every key.
+            entries = updated.sorted {
+                if $0.match.kind != $1.match.kind { return $0.match.kind == .bookmark }
+                return $0.usage > $1.usage
+            }
+            self.revision = revision
+            lastWords = []; lastCandidates = []
         }
-        let now = Date()
-        let ranked = history.lazy.filter { matches($0.url, $0.title) }.prefix(200).sorted {
-            // A visit a week ago weighs like one fewer visit today.
-            Double($0.visits) - now.timeIntervalSince($0.date) / 604_800 > Double($1.visits) - now.timeIntervalSince($1.date) / 604_800
+        let words = CommandRanking.words(query)
+        if words.isEmpty {
+            lastWords = []; lastCandidates = []
+            return entries.prefix(limit).map(\.match)
         }
-        for h in ranked where seen.insert(h.url).inserted {
-            result.append(Match(kind: .history, url: h.url, title: h.title))
-            if result.count >= limit { break }
+        // Extending the last word or adding another can only narrow the previous result set.
+        let narrows = !lastWords.isEmpty && words.count >= lastWords.count
+            && zip(words, lastWords).enumerated().allSatisfy { offset, pair in
+                offset == lastWords.count - 1 ? pair.0.hasPrefix(pair.1) : pair.0 == pair.1
+            }
+        let candidates = narrows ? lastCandidates : Array(entries.indices)
+        var matched: [Int] = []
+        var best: [(index: Int, relevance: Int)] = []
+        for index in candidates {
+            guard !Task.isCancelled else { return [] }
+            let entry = entries[index]
+            guard let relevance = entry.page.score(words) else { continue }
+            matched.append(index)
+            if best.count == limit, let last = best.last, relevance <= last.relevance { continue }
+            // ponytail: bounded insertion suits 6–30 rows; use a heap if result limits grow.
+            let position = best.firstIndex { relevance > $0.relevance } ?? best.endIndex
+            if position < limit {
+                best.insert((index, relevance), at: position)
+                if best.count > limit { best.removeLast() }
+            }
         }
-        return result
+        lastWords = words; lastCandidates = matched
+        return best.map { entries[$0.index].match }
     }
 }
 

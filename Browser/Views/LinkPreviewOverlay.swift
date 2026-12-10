@@ -2,7 +2,6 @@ import SwiftUI
 
 struct LinkPreviewOverlay: View {
     @Environment(BrowserStore.self) private var store
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -17,7 +16,7 @@ struct LinkPreviewOverlay: View {
                         .transition(.opacity)
                     WebViewHost(tab: tab, live: [], configuration: store.activeSpace.configuration,
                                 delegate: store.delegate, takeFocus: true, spaceID: store.activeSpaceID,
-                                attachmentRevision: tab.viewAttachmentRevision)
+                                attachmentRevision: tab.viewAttachmentRevision, isLinkPreview: true)
                         .overlay(alignment: .top) { LoadingBar(tab: tab, space: store.activeSpace) }
                     .clipShape(.rect(cornerRadius: Theme.panelRadius))
                     .background {
@@ -36,8 +35,8 @@ struct LinkPreviewOverlay: View {
                         VStack(spacing: 10) {
                             GlassCircleButton(symbol: "xmark", label: "Close Preview") { store.closeLinkPreview() }
                                 .keyboardShortcut(.escape, modifiers: [])
-                            GlassCircleButton(symbol: "arrow.up.right.square", label: "Open in Window") {
-                                if let id = store.detachLinkPreview() { openWindow(id: "link-preview-window", value: id) }
+                            GlassCircleButton(symbol: "arrow.up.right.square", label: "Open in New Tab") {
+                                store.expandLinkPreview()
                             }
                             GlassCircleButton(symbol: "hand.raised.slash", label: "Never Preview Links on This Site") {
                                 store.excludeLinkPreviewHost()
@@ -54,19 +53,5 @@ struct LinkPreviewOverlay: View {
         .allowsHitTesting(store.linkPreview != nil)
         .animation(reduceMotion || store.linkPreview == nil ? Theme.fade : Theme.previewReveal,
                    value: store.linkPreview?.id)
-    }
-}
-
-struct LinkPreviewWindowRoot: View {
-    let id: UUID
-
-    var body: some View {
-        if let store = LinkPreviewWindows.stores[id] {
-            BrowserRoot(store: store)
-                .onDisappear {
-                    store.closeAll()
-                    LinkPreviewWindows.stores.removeValue(forKey: id)
-                }
-        }
     }
 }

@@ -1167,6 +1167,22 @@
         }
       }
     },
+    "Browser": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browser"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navegador"
+          }
+        }
+      }
+    },
     "Browser data is locked or unreadable. Unlock the vault before transferring.": {
       "extractionState": "manual",
       "localizations": {
@@ -1768,6 +1784,17 @@
         }
       }
     },
+    "Copy Call Diagnostics": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar diagnóstico da chamada"
+          }
+        }
+      }
+    },
     "Copy Link": {
       "extractionState": "manual",
       "localizations": {
@@ -1896,6 +1923,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Não foi possível traduzir esta página."
+          }
+        }
+      }
+    },
+    "Create a transfer password with at least 12 characters and confirm it to enable copying.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crie uma senha de transferência com pelo menos 12 caracteres e confirme para habilitar a cópia."
           }
         }
       }
@@ -2671,6 +2709,22 @@
         }
       }
     },
+    "Frosted Glass": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frosted Glass"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vidro fosco"
+          }
+        }
+      }
+    },
     "General": {
       "extractionState": "manual",
       "localizations": {
@@ -3434,6 +3488,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Biblioteca"
+          }
+        }
+      }
+    },
+    "Liquid Glass": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liquid Glass"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vidro líquido"
           }
         }
       }
@@ -4828,6 +4898,17 @@
         }
       }
     },
+    "Prevent Cross-Site Tracking": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impedir rastreamento entre sites"
+          }
+        }
+      }
+    },
     "Previous": {
       "extractionState": "manual",
       "localizations": {
@@ -5366,6 +5447,17 @@
         }
       }
     },
+    "Repeat the same transfer password in the confirmation field to enable copying.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repita a mesma senha de transferência no campo de confirmação para habilitar a cópia."
+          }
+        }
+      }
+    },
     "Reset to 100%": {
       "extractionState": "manual",
       "localizations": {
@@ -5661,6 +5753,22 @@
         }
       }
     },
+    "Search, open a website or switch to a tab from one field.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search, open a website or switch to a tab from one field."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pesquise, abra um site ou mude de aba no mesmo campo."
+          }
+        }
+      }
+    },
     "Secure Connection Not Available": {
       "extractionState": "manual",
       "localizations": {
@@ -5733,6 +5841,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Selecionar elemento"
+          }
+        }
+      }
+    },
+    "Select at least one space to transfer.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecione pelo menos um espaço para transferir."
           }
         }
       }
@@ -5946,6 +6065,22 @@
         }
       }
     },
+    "Sidebar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sidebar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barra lateral"
+          }
+        }
+      }
+    },
     "Sign in to %@": {
       "extractionState": "manual",
       "localizations": {
@@ -6121,6 +6256,22 @@
         }
       }
     },
+    "Startup, memory and archived tabs.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startup, memory and archived tabs."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicialização, memória e abas arquivadas."
+          }
+        }
+      }
+    },
     "Stop": {
       "extractionState": "manual",
       "localizations": {
@@ -6259,6 +6410,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aba %lld"
+          }
+        }
+      }
+    },
+    "Tabs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tabs"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abas"
           }
         }
       }
@@ -6499,6 +6666,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esta transferência já foi importada."
+          }
+        }
+      }
+    },
+    "Tint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tint"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tonalidade"
+          }
+        }
+      }
+    },
+    "Tinted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tinted"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colorido"
           }
         }
       }
@@ -7128,6 +7327,22 @@
         }
       }
     },
+    "Web Browsing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web Browsing"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navegação na web"
+          }
+        }
+      }
+    },
     "Web Inspector": {
       "localizations": {
         "pt-BR": {
@@ -7155,6 +7370,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Apps WebKit não podem escolher o próprio DNS, então o Eclipse cria um perfil de DNS sobre HTTPS para o macOS. Aprove em Ajustes do Sistema › Geral › Gerenciamento de Dispositivos; ele passa a proteger todos os apps deste Mac. Remova por lá para voltar."
+          }
+        }
+      }
+    },
+    "WebKit limits cookies and deletes data from sites it classifies as trackers. Turn off if work sites that sign in through another service (Jira, Microsoft) keep signing you out.": {
+      "extractionState": "manual",
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O WebKit limita cookies e apaga dados de sites que classifica como rastreadores. Desative se sites de trabalho que entram por outro serviço (Jira, Microsoft) ficam desconectando você."
           }
         }
       }
@@ -7323,6 +7549,22 @@
         }
       }
     },
+    "Your Data": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Data"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus dados"
+          }
+        }
+      }
+    },
     "Your browser, your way": {
       "extractionState": "manual",
       "localizations": {
@@ -7352,6 +7594,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seus logins, criptografados neste Mac."
+          }
+        }
+      }
+    },
+    "Your search engine, suggestions and shortcuts.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your search engine, suggestions and shortcuts."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscador, sugestões e atalhos."
           }
         }
       }

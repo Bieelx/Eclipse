@@ -29,10 +29,10 @@ struct BrowserWindow: View {
                 .overlay(alignment: .trailing) {
                     if store.library == nil && store.isSidebarVisible { ResizeHandle(width: $sidebarWidth) }
                 }
-                .opacity(store.isSidebarVisible ? 1 : 0)
-                // The library takes real room instead of covering the page: the panel slides over and
-                // PageContainer keeps the page's width until the spring lands, so it reflows once.
+                .offset(x: store.isSidebarVisible ? 0 : -shownSidebarWidth)
+                // The page follows the same interpolated bounds as the sidebar, including interrupted toggles.
                 .frame(width: store.isSidebarVisible ? shownSidebarWidth : 0, alignment: .leading)
+                .clipped()
                 .zIndex(1)
                 .allowsHitTesting(store.isSidebarVisible)
                 .accessibilityHidden(!store.isSidebarVisible)
@@ -47,7 +47,6 @@ struct BrowserWindow: View {
                 }
                 .clipShape(Theme.panelShape(roundness))
                 .animation(reduceMotion ? nil : Theme.fade, value: store.commandMode == .newTab)
-                .environment(\.sidebarFootprint, store.isSidebarVisible ? shownSidebarWidth + 6 : Theme.windowInset)
                 // Flush window edges let the concentric corners inherit the full window radius.
                 .padding(.vertical, store.linkPreview == nil ? 0 : Theme.windowInset)
                 .padding(.trailing, store.linkPreview == nil ? 0 : Theme.windowInset)
@@ -61,11 +60,11 @@ struct BrowserWindow: View {
                         .frame(width: shownSidebarWidth)
                         .background {
                             ZStack {
-                                Rectangle().fill(.regularMaterial)
+                                SidebarBackdrop(material: material, blendingMode: .withinWindow).allowsHitTesting(false)
                                 Theme.windowGradient(for: store.activeSpace, dark: chrome == .dark)
                                     .opacity(Theme.backdropTintOpacity(transparency, dark: chrome == .dark, space: store.activeSpace))
                             }
-                            .clipShape(Theme.panelShape(roundness))
+                            .clipShape(Theme.windowShape(roundness))
                             .shadow(color: .black.opacity(0.3), radius: 18, x: 4)
                         }
                         .padding(Theme.windowInset)
@@ -97,22 +96,21 @@ struct BrowserWindow: View {
             }
         }
         .animation(nil, value: store.commandMode != nil)
-        // The margins around the page move the window. Not windowBackgroundDragBehavior: that also
-        // claims presses on the page under the title bar, so text there dragged and zoomed the window.
-        .background { Color.clear.contentShape(Rectangle()).gesture(WindowDragGesture()) }
-        .background(TrafficLights(hidden: !store.isSidebarVisible) { frame in
+        .background(TrafficLights(offset: store.isSidebarVisible ? 0 : -shownSidebarWidth) { frame in
             if store.windowControls != frame { store.windowControls = frame }
         })
         .containerBackground(for: .window) {
             // Frosted window with the Space's gradient washed over it; the hue animates on Space switch.
             ZStack {
-                Rectangle().fill(Theme.backdropMaterial(material))
+                SidebarBackdrop(material: material).allowsHitTesting(false)
                 Theme.windowGradient(for: store.activeSpace, dark: chrome == .dark)
                     .opacity(Theme.backdropTintOpacity(transparency, dark: chrome == .dark, space: store.activeSpace))
             }
             .environment(\.colorScheme, chrome)
+            .clipShape(Theme.windowShape(roundness))
             .animation(Theme.fade, value: store.activeSpace.themeKey)
         }
+        .clipShape(Theme.windowShape(roundness))
         .ignoresSafeArea()
         .environment(\.roundness, roundness)
         .opacity(appeared ? 1 : 0.9)
@@ -166,7 +164,6 @@ struct ContentPanel: View {
             }
         }
         .animation(Theme.motion, value: split?.id)
-        .environment(\.pageWidthShare, split == nil ? 1 : 0.5)
     }
 
     /// See-through sites (site settings) show the window's frosted Space colour, a little darker.
@@ -180,6 +177,11 @@ struct ContentPanel: View {
             .background {
                 Theme.panelShape(roundness)
                     .fill(seeThrough ? AnyShapeStyle(.black.opacity(0.28)) : AnyShapeStyle(.background))
+            }
+            .overlay {
+                Theme.panelShape(roundness)
+                    .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+                    .allowsHitTesting(false)
             }
     }
 }
@@ -216,22 +218,19 @@ struct WebViewHost: NSViewRepresentable {
     let takeFocus: Bool
     let spaceID: UUID
     let attachmentRevision: Int
+    var isLinkPreview = false
 
     func makeNSView(context: Context) -> PageContainer {
         let container = PageContainer()
         container.wantsLayer = true
         container.clipsToBounds = true
-        context.coordinator.footprint = context.environment.sidebarFootprint
         return container
     }
 
     func updateNSView(_ container: PageContainer, context: Context) {
-        // The sidebar is about to change width: tell the container before the animated frames arrive.
-        let footprint = context.environment.sidebarFootprint
-        if let previous = context.coordinator.footprint, previous != footprint {
-            container.expectWidthChange(by: (previous - footprint) * (context.environment.pageWidthShare))
-        }
-        context.coordinator.footprint = footprint
+        // SwiftUI may update the outgoing preview after its page has moved to a regular tab.
+        // Only the current owner may attach it; otherwise the removed overlay steals it back.
+        if isLinkPreview, tab !== delegate.store?.linkPreview { return }
         // Fade the host, never rebuild or snapshot a live page (video and calls keep running).
         if let previous = context.coordinator.spaceID, previous != spaceID {
             let fade = CABasicAnimation(keyPath: "opacity")
@@ -276,61 +275,16 @@ struct WebViewHost: NSViewRepresentable {
     final class Coordinator {
         weak var lastFront: NSView?
         var spaceID: UUID?
-        var footprint: CGFloat?
     }
 }
 
-extension EnvironmentValues {
-    /// Width the sidebar takes from the window, so pages can see a resize coming.
-    @Entry var sidebarFootprint: CGFloat = 0
-    /// Part of a sidebar width change a page panel absorbs (half each in split view).
-    @Entry var pageWidthShare: CGFloat = 1
-}
-
-/// Holds the web views. Resizing a page reflows it, and sites like YouTube reflow badly when that
-/// happens on every frame of a sidebar animation. So while the panel's width animates, pages keep
-/// the wider of the start and end widths, clipped, take the final width in one step as the animation
-/// lands, and ignore the spring's sub-pixel tail. A shrinking panel carries the page along by its
-/// leading edge (the sidebar pushes it); a growing one reveals it already at its final width.
+/// Keeps visible pages at the panel's actual bounds during sidebar drags and animations.
+/// Background calls retain their viewport to avoid video renegotiation.
 final class PageContainer: NSView {
-    private var frozenWidth: CGFloat?
-    private var target: CGFloat = 0
-    private var pinLeading = false
-    private var release: DispatchWorkItem?
-
-    func expectWidthChange(by delta: CGFloat) {
-        guard abs(delta) > 0.5, bounds.width > 0 else { return }
-        let start = frozenWidth == nil ? bounds.width : target
-        target = start + delta
-        pinLeading = delta < 0
-        frozenWidth = max(frozenWidth ?? 0, start, target)
-        layoutPages()
-        scheduleRelease(after: 0.6) // in case the animation is interrupted and never lands
-    }
-
-    override func resizeSubviews(withOldSize oldSize: NSSize) {
-        if frozenWidth != nil, abs(bounds.width - target) < 2 {
-            frozenWidth = target
-            scheduleRelease(after: 0.12) // once the frames stop coming
-        }
-        layoutPages()
-    }
-
-    private func scheduleRelease(after delay: TimeInterval) {
-        release?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            self?.frozenWidth = nil
-            self?.layoutPages()
-        }
-        release = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
-    }
+    override func resizeSubviews(withOldSize oldSize: NSSize) { layoutPages() }
 
     func layoutPages() {
-        let width = frozenWidth ?? bounds.width
-        let x = frozenWidth != nil && pinLeading ? bounds.minX : bounds.maxX - width
-        let frame = NSRect(x: x, y: 0, width: width, height: bounds.height)
-        // Background calls retain their viewport, avoiding grid re-layout and video renegotiation.
+        let frame = NSRect(origin: .zero, size: bounds.size)
         for view in subviews where (view.alphaValue > 0 || view.frame.isEmpty) && view.frame != frame {
             view.frame = frame
         }
@@ -460,15 +414,28 @@ struct ResizeHandle: View {
 
 /// Hides the window's traffic lights in focus mode, and reports where the system put them so
 /// the sidebar can align its margins and top row to them instead of guessing.
-struct TrafficLights: NSViewRepresentable {
-    let hidden: Bool
+struct TrafficLights: View, Animatable {
+    var offset: CGFloat
+    var animatableData: CGFloat {
+        get { offset }
+        set { offset = newValue }
+    }
+    let report: (CGRect) -> Void
+
+    var body: some View {
+        TrafficLightsHost(offset: offset, report: report)
+    }
+}
+
+private struct TrafficLightsHost: NSViewRepresentable {
+    let offset: CGFloat
     let report: (CGRect) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> NSView { PassthroughView() }
 
     func updateNSView(_ view: NSView, context: Context) {
-        context.coordinator.hidden = hidden
+        context.coordinator.offset = offset
         context.coordinator.report = report
         // The view has no window during its first update pass.
         DispatchQueue.main.async { context.coordinator.attach(to: view.window) }
@@ -477,7 +444,7 @@ struct TrafficLights: NSViewRepresentable {
     final class Coordinator: NSObject {
         private weak var window: NSWindow?
         private var enteringFullScreen = false
-        var hidden = false
+        var offset: CGFloat = 0
         var report: ((CGRect) -> Void)?
 
         func attach(to window: NSWindow?) {
@@ -495,6 +462,9 @@ struct TrafficLights: NSViewRepresentable {
             window.animationBehavior = .documentWindow
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.isMovableByWindowBackground = false
             update()
         }
 
@@ -524,8 +494,13 @@ struct TrafficLights: NSViewRepresentable {
             var cluster = CGRect.null
             for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                 guard let button = window.standardWindowButton(kind) else { continue }
-                button.isHidden = hidden
-                cluster = cluster.union(content.convert(button.bounds, from: button))
+                // Layer translation follows SwiftUI's interpolated sidebar position without changing
+                // AppKit's layout metrics. Keep the reported footprint stable throughout the slide.
+                let frame = content.convert(button.frame, from: button.superview)
+                cluster = cluster.union(frame)
+                button.wantsLayer = true
+                button.layer?.setAffineTransform(CGAffineTransform(translationX: fullScreen ? 0 : offset, y: 0))
+                button.isHidden = !fullScreen && frame.maxX + offset <= 0
             }
             // Full-screen traffic lights live in AppKit's auto-revealing title bar, not this row.
             if fullScreen { report?(.zero); return }

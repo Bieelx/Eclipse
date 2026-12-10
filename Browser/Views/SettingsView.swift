@@ -2,11 +2,25 @@ import SwiftUI
 import WebKit
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, extensions, spaces, appearance, websites, passwords, passkeys, privacy, transfer
+    case general, appearance, tabs, search, spaces, websites, privacy, passwords, passkeys, extensions, transfer
     var id: String { rawValue }
+    var group: LocalizedStringKey {
+        switch self {
+        case .general, .appearance, .tabs, .search, .spaces: "Browser"
+        case .websites, .privacy, .passwords, .passkeys, .extensions: "Web Browsing"
+        case .transfer: "Your Data"
+        }
+    }
+    static let groups: [[SettingsSection]] = [
+        [.general, .appearance, .tabs, .search, .spaces],
+        [.websites, .privacy, .passwords, .passkeys, .extensions],
+        [.transfer]
+    ]
     var title: LocalizedStringKey {
         switch self {
         case .transfer: "Transfer between Macs"
+        case .tabs: "Tabs"
+        case .search: "Search"
         case .general: "General"
         case .extensions: "Extensions"
         case .spaces: "Spaces"
@@ -20,6 +34,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var subtitle: LocalizedStringKey {
         switch self {
         case .transfer: "Your spaces and passwords, ready for another Mac."
+        case .tabs: "Startup, memory and archived tabs."
+        case .search: "Your search engine, suggestions and shortcuts."
         case .general: "Make Eclipse feel like home."
         case .extensions: "Your favorite tools, one click away."
         case .spaces: "A place for every part of your day."
@@ -33,6 +49,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .transfer: "arrow.left.arrow.right"
+        case .tabs: "square.on.square"
+        case .search: "magnifyingglass"
         case .general: "gearshape"
         case .extensions: "puzzlepiece.extension"
         case .spaces: "square.stack.3d.up"
@@ -46,6 +64,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var color: Color {
         switch self {
         case .transfer: .mint
+        case .tabs: .indigo
+        case .search: .pink
         case .general: .blue
         case .extensions: .orange
         case .spaces: .indigo
@@ -63,6 +83,8 @@ extension SettingsSection {
     @ViewBuilder var content: some View {
         switch self {
         case .transfer: TransferSettingsView()
+        case .tabs: TabSettingsView()
+        case .search: SearchSettingsView()
         case .general: GeneralSettingsView()
         case .extensions: ExtensionsView()
         case .spaces: SpacesSettingsView()
@@ -88,55 +110,65 @@ struct SettingsView: View {
                     Text("Settings").foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 12)
-                VStack(spacing: 4) {
-                    ForEach(SettingsSection.allCases) { section in
-                        Button { tab = section.rawValue } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: section.symbol)
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(section.color)
-                                    .frame(width: 28, height: 28)
-                                    .background(section.color.opacity(0.12), in: .rect(cornerRadius: 8))
-                                Text(section.title).fontWeight(selected == section ? .semibold : .regular)
-                                Spacer(minLength: 0)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        ForEach(SettingsSection.groups.indices, id: \.self) { index in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(SettingsSection.groups[index][0].group)
+                                    .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                    .padding(.horizontal, 8).padding(.bottom, 4)
+                                ForEach(SettingsSection.groups[index]) { section in
+                                    Button { tab = section.rawValue } label: {
+                                        HStack(spacing: 10) {
+                                            Image(systemName: section.symbol)
+                                                .font(.system(size: 13, weight: .medium))
+                                                .foregroundStyle(.white)
+                                                .frame(width: 24, height: 24)
+                                                .background(section.color.gradient, in: .rect(cornerRadius: 6))
+                                            Text(section.title).fontWeight(selected == section ? .semibold : .regular)
+                                            Spacer(minLength: 0)
+                                        }
+                                        .padding(8)
+                                        .contentShape(.rect(cornerRadius: 10))
+                                        .background(selected == section ? Color.primary.opacity(0.08) : .clear,
+                                                    in: .rect(cornerRadius: 10))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityAddTraits(selected == section ? .isSelected : [])
+                                }
                             }
-                            .padding(8)
-                            .contentShape(.rect(cornerRadius: 12))
-                            .background(selected == section ? section.color.opacity(0.12) : .clear,
-                                        in: .rect(cornerRadius: 12))
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected == section ? .isSelected : [])
                     }
                 }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
                 Spacer()
-                Label("Your browser, your way", systemImage: "sparkles")
-                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12)
+                Text("Eclipse").font(.caption).foregroundStyle(.tertiary).padding(.horizontal, 8)
             }
             .padding(16)
-            .frame(width: 232)
+            .frame(width: 216)
             .background(.bar)
             Divider()
             VStack(spacing: 0) {
                 HStack(spacing: 16) {
                     Image(systemName: selected.symbol)
-                        .font(.system(size: 26, weight: .medium))
+                        .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(selected.color)
-                        .frame(width: 56, height: 56)
-                        .background(selected.color.opacity(0.12), in: .rect(cornerRadius: 16))
+                        .frame(width: 36, height: 36)
+                        .background(selected.color.opacity(0.12), in: .rect(cornerRadius: 10))
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(selected.title).font(.title.bold())
+                        Text(selected.title).font(.title2.weight(.semibold))
                         Text(selected.subtitle).foregroundStyle(.secondary)
                     }
                     Spacer()
                 }
-                .padding(24)
+                .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(LinearGradient(colors: [selected.color.opacity(0.08), .clear],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing))
+
                 Divider()
                 selected.content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .id(selected)
             }
             .background(.background)
         }
@@ -145,21 +177,110 @@ struct SettingsView: View {
     }
 }
 
+// MARK: - Search and tabs
+
+struct SearchSettingsView: View {
+    @Environment(BrowserStore.self) private var store
+    @AppStorage(AddressInput.searchEngineKey) private var searchEngine = SearchEngine.google.rawValue
+    @AppStorage(SearchSuggestions.key) private var searchSuggestions = true
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(spacing: 12) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        Text("Search or type a URL").foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        Text("⌘T").font(.caption).foregroundStyle(.tertiary)
+                    }
+                    .padding(16)
+                    .background(.regularMaterial, in: .rect(cornerRadius: 16))
+                    Text("Search, open a website or switch to a tab from one field.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 20).padding(.horizontal, 8)
+                .frame(maxWidth: .infinity)
+                .background(Theme.windowGradient(for: store.activeSpace, dark: false).opacity(0.16),
+                            in: .rect(cornerRadius: 12))
+            }
+            Section("Search") {
+                Picker("Default search engine", selection: $searchEngine) {
+                    ForEach(SearchEngine.allCases) { engine in
+                        Text(engine.rawValue).tag(engine.rawValue)
+                    }
+                }
+                Toggle("Show search suggestions", isOn: $searchSuggestions)
+                Text("As you type, your text goes to Google (if it is your engine) or DuckDuckGo for suggestions. Never in private windows.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                DisclosureGroup("Search shortcuts") {
+                    ForEach(AddressInput.keywords, id: \.keyword) { entry in
+                        LabeledContent(entry.name) { Text(verbatim: "\(entry.keyword) …").monospaced().foregroundStyle(.secondary) }
+                    }
+                }
+                Text("Type a shortcut, a space and your search: “yt lo-fi” searches YouTube.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+
+        }
+        .formStyle(.grouped)
+    }
+}
+
+struct TabSettingsView: View {
+    @AppStorage(BrowserStore.idleTimeoutKey) private var idleTimeout = 30
+    @AppStorage(PopOutPlayer.autoKey) private var autoPictureInPicture = true
+    @AppStorage(BrowserSettings.restoreTabsKey) private var restoreTabs = true
+    @AppStorage(BrowserSettings.confirmQuitKey) private var confirmQuit = false
+    @AppStorage(ArchiveAfter.key) private var archiveAfter = ArchiveAfter.never.rawValue
+
+    var body: some View {
+        Form {
+            Section("Startup") {
+                Picker("When Eclipse opens", selection: $restoreTabs) {
+                    Text("Open tabs from last time").tag(true)
+                    Text("Start with a new tab").tag(false)
+                }
+                Text("Spaces, Essentials, folders and pinned tabs are always kept.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Toggle("Ask before quitting with ⌘Q", isOn: $confirmQuit)
+            }
+            Section("Performance") {
+                Picker("Idle tab unload timeout", selection: $idleTimeout) {
+                    ForEach(IdleUnloadTimeout.allCases) { timeout in
+                        Text(LocalizedStringKey(timeout.title)).tag(timeout.rawValue)
+                    }
+                }
+                Text("Inactive tabs are automatically unloaded to save system memory. Audio, video, and active calls stay loaded.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Archive") {
+                Picker("Archive unused tabs", selection: $archiveAfter) {
+                    ForEach(ArchiveAfter.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                Text("Regular tabs you haven't opened for this long are closed and kept in Library › History › Archived. Pinned tabs and Essentials stay.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+
+            Section("Picture in Picture") {
+                Toggle("Pop out playing videos when switching tabs", isOn: $autoPictureInPicture)
+            }
+
+        }
+        .formStyle(.grouped)
+    }
+}
+
 // MARK: - General
 
 struct GeneralSettingsView: View {
     @Environment(BrowserStore.self) private var store
     @AppStorage(BrowserLanguage.key) private var language = "system"
-    @AppStorage(AddressInput.searchEngineKey) private var searchEngine = SearchEngine.google.rawValue
-    @AppStorage(BrowserStore.idleTimeoutKey) private var idleTimeout = 30
-    @AppStorage(PopOutPlayer.autoKey) private var autoPictureInPicture = true
-    @AppStorage(BrowserSettings.restoreTabsKey) private var restoreTabs = true
-    @AppStorage(BrowserSettings.confirmQuitKey) private var confirmQuit = false
     @AppStorage(Downloads.askWhereToSaveKey) private var askWhereToSave = false
     @AppStorage(BrowserSettings.downloadFolderKey) private var downloadFolderPath = ""
     @AppStorage(BrowserSettings.webInspectorKey) private var webInspector = BrowserSettings.webInspector
-    @AppStorage(SearchSuggestions.key) private var searchSuggestions = true
-    @AppStorage(ArchiveAfter.key) private var archiveAfter = ArchiveAfter.never.rawValue
     @State private var isDefaultBrowser = BrowserSettings.isDefaultBrowser
     @Environment(\.scenePhase) private var scenePhase
 
@@ -182,16 +303,6 @@ struct GeneralSettingsView: View {
                 } label: {
                     Text("Open links from other apps in Eclipse")
                 }
-            }
-
-            Section("Startup") {
-                Picker("When Eclipse opens", selection: $restoreTabs) {
-                    Text("Open tabs from last time").tag(true)
-                    Text("Start with a new tab").tag(false)
-                }
-                Text("Spaces, Essentials, folders and pinned tabs are always kept.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                Toggle("Ask before quitting with ⌘Q", isOn: $confirmQuit)
             }
 
             Section("Downloads") {
@@ -219,46 +330,7 @@ struct GeneralSettingsView: View {
                 Text("Quit and reopen Eclipse to apply the language to all windows and menus.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            Section("Search") {
-                Picker("Default search engine", selection: $searchEngine) {
-                    ForEach(SearchEngine.allCases) { engine in
-                        Text(engine.rawValue).tag(engine.rawValue)
-                    }
-                }
-                Toggle("Show search suggestions", isOn: $searchSuggestions)
-                Text("As you type, your text goes to Google (if it is your engine) or DuckDuckGo for suggestions. Never in private windows.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                DisclosureGroup("Search shortcuts") {
-                    ForEach(AddressInput.keywords, id: \.keyword) { entry in
-                        LabeledContent(entry.name) { Text(verbatim: "\(entry.keyword) …").monospaced().foregroundStyle(.secondary) }
-                    }
-                }
-                Text("Type a shortcut, a space and your search: “yt lo-fi” searches YouTube.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
 
-            Section("Performance") {
-                Picker("Idle tab unload timeout", selection: $idleTimeout) {
-                    ForEach(IdleUnloadTimeout.allCases) { timeout in
-                        Text(LocalizedStringKey(timeout.title)).tag(timeout.rawValue)
-                    }
-                }
-                Text("Inactive tabs are automatically unloaded to save system memory. Audio, video, and active calls stay loaded.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Archive") {
-                Picker("Archive unused tabs", selection: $archiveAfter) {
-                    ForEach(ArchiveAfter.allCases) { Text($0.title).tag($0.rawValue) }
-                }
-                Text("Regular tabs you haven't opened for this long are closed and kept in Library › History › Archived. Pinned tabs and Essentials stay.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-
-            Section("Picture in Picture") {
-                Toggle("Pop out playing videos when switching tabs", isOn: $autoPictureInPicture)
-            }
 
             Section("Import") {
                 LabeledContent("Zen Browser") {
@@ -410,14 +482,15 @@ struct AppearanceSettingsView: View {
         Form {
             Section("Sidebar") {
                 // Two live previews to pick from, like System Settings' appearance picker.
-                HStack(spacing: 16) {
+                HStack(spacing: 12) {
                     ForEach(SidebarMaterial.allCases) { option in
                         Button { material = option } label: {
                             VStack(spacing: 6) {
-                                GlassPreview(material: option, tint: 1 - transparency, space: store.activeSpace)
-                                    .frame(width: 150, height: 92)
+                                GlassPreview(material: option, tint: 1 - transparency, space: store.activeSpace, roundness: roundness)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 100)
                                     .overlay {
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        RoundedRectangle(cornerRadius: 12 * roundness, style: .continuous)
                                             .strokeBorder(material == option ? Color.accentColor : .primary.opacity(0.12),
                                                           lineWidth: material == option ? 3 : 1)
                                     }
@@ -425,6 +498,8 @@ struct AppearanceSettingsView: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(option.title)
+                        .accessibilityAddTraits(material == option ? .isSelected : [])
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -490,6 +565,7 @@ struct GlassPreview: View {
     let material: SidebarMaterial
     let tint: Double
     let space: Space
+    var roundness: Double = 1
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -498,21 +574,39 @@ struct GlassPreview: View {
             Circle().fill(.pink.opacity(0.8)).frame(width: 60).offset(x: 20, y: 24)
             Circle().fill(.yellow.opacity(0.7)).frame(width: 36).offset(x: 54, y: -26)
             ZStack {
-                Rectangle().fill(Theme.backdropMaterial(material))
+                SidebarBackdrop(material: material, blendingMode: .withinWindow).allowsHitTesting(false)
                 Theme.windowGradient(for: space, dark: scheme == .dark)
                     .opacity(Theme.backdropTintOpacity(1 - tint, dark: scheme == .dark, space: space))
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(0..<4) { i in
-                        Capsule().fill(.primary.opacity(i == 1 ? 0.35 : 0.18)).frame(width: i == 1 ? 46 : 38, height: 6)
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 3) {
+                        Circle().fill(.red)
+                        Circle().fill(.yellow)
+                        Circle().fill(.green)
+                        Spacer(minLength: 0)
+                        Image(systemName: "sidebar.left").foregroundStyle(.secondary)
                     }
+                    .frame(height: 5)
+                    Text(verbatim: "example.com")
+                        .font(.system(size: 5)).lineLimit(1)
+                        .padding(4).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.regularMaterial, in: .rect(cornerRadius: 4))
+                    ForEach(0..<3) { i in
+                        HStack(spacing: 4) {
+                            RoundedRectangle(cornerRadius: 1).fill(.secondary).frame(width: 5, height: 5)
+                            Capsule().fill(.secondary.opacity(0.5)).frame(height: 3)
+                        }
+                        .padding(3)
+                        .background(.primary.opacity(i == 0 ? 0.10 : 0), in: .rect(cornerRadius: 3))
+                    }
+                    Spacer(minLength: 0)
                 }
-                .padding(10)
+                .padding(8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .frame(width: 66)
-            RoundedRectangle(cornerRadius: 6).fill(.background).padding(.leading, 70).padding(6)
+            RoundedRectangle(cornerRadius: 6 * roundness).fill(.background).padding(.leading, 70).padding(6)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 12 * roundness, style: .continuous))
     }
 }
 
@@ -641,6 +735,7 @@ struct PrivacySettingsView: View {
     @AppStorage(BrowserSettings.clearDataOnQuitKey) private var clearDataOnQuit = false
     @AppStorage(BrowserSettings.blockPopupsKey) private var blockPopups = true
     @AppStorage(BrowserSettings.cleanLinksKey) private var cleanLinks = true
+    @AppStorage(BrowserSettings.preventCrossSiteTrackingKey) private var preventCrossSiteTracking = true
     @AppStorage(EncryptedDNS.providerKey) private var dnsProvider = EncryptedDNS.cloudflare.rawValue
     @AppStorage(EncryptedDNS.customURLKey) private var dnsCustomURL = ""
     @State private var dnsError: String?
@@ -668,6 +763,12 @@ struct PrivacySettingsView: View {
 
                 Toggle("Remove Tracking from Links", isOn: $cleanLinks)
                 Text("Strips utm_, fbclid, gclid and similar tags from links you click and copy.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+
+                Toggle("Prevent Cross-Site Tracking", isOn: $preventCrossSiteTracking)
+                    .onChange(of: preventCrossSiteTracking) { store.applyWebSettings() }
+                Text("WebKit limits cookies and deletes data from sites it classifies as trackers. Turn off if work sites that sign in through another service (Jira, Microsoft) keep signing you out.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

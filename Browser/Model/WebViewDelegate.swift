@@ -26,7 +26,7 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             return nil
         }
         // Popups stay tabs, built on WebKit's copy of the opener's configuration (same Space, same user agent).
-        let popup = LinkPreviewWebView(frame: .zero, configuration: configuration)
+        let popup = WKWebView(frame: .zero, configuration: configuration)
         let tab = BrowserTab(url: navigationAction.request.url)
         let opener = store.tab(for: webView)
         tab.openerID = opener?.id

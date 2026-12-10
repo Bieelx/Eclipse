@@ -16,10 +16,18 @@ struct CommandField: View {
     @State private var suggestions: [SearchSuggestions.Suggestion] = []
     /// What `suggestions` answered; kept while typing on, so the list doesn't blink empty each key.
     @State private var suggestionsQuery = ""
+    @State private var localMatches: [Library.Match] = []
+    @State private var localQuery = ""
     @Environment(\.roundness) private var roundness
 
     /// Only one field edits at a time: the floating one or the sidebar's.
     private var editing: Bool { store.commandMode != nil && floating == store.floatsCommandField }
+
+    private struct LocalQuery: Hashable {
+        let text: String?
+        let revision: Int
+        let isPrivate: Bool
+    }
 
     /// Rows under the field after the typed text itself: the best known site, the search engine's
     /// suggestions, then a few strongly matching open tabs, bookmarks and history.
@@ -40,16 +48,19 @@ struct CommandField: View {
         if query.isEmpty {
             // New tab, nothing typed yet: bookmarks and most visited sites.
             guard store.commandMode == .newTab, !store.isPrivate else { return [] }
-            return Library.shared.search("", limit: 6).map(Item.link)
+            return localQuery == query ? localMatches.map(Item.link) : []
         }
+        let words = CommandRanking.words(query)
         func ranked<T>(_ items: [T], title: (T) -> String, url: (T) -> URL?) -> [(item: T, score: Int)] {
-            items.compactMap { item in CommandRanking.score(query, title: title(item), url: url(item)).map { (item, $0) } }
+            items.compactMap { item in CommandRanking.Page(title: title(item), url: url(item)).score(words).map { (item, $0) } }
                 .sorted { $0.score > $1.score } // stable: ties keep tab order and the library's visit ranking
         }
-        let tabs = ranked(store.spaces.flatMap(\.allTabs).filter { $0.id != store.selectedTab?.id && $0.url != nil },
+        let selectedID = store.selectedTab?.id
+        let tabs = ranked(store.spaces.flatMap(\.allTabs).filter { $0.id != selectedID && $0.url != nil },
                           title: \.displayTitle, url: \.url)
         let open = Set(tabs.compactMap(\.item.url))
-        let links = ranked(store.isPrivate ? [] : Library.shared.search(query, limit: 30).filter { !open.contains($0.url) },
+        // Re-filter the last answer immediately while the indexed lookup finishes; don't blink empty per key.
+        let links = ranked(store.isPrivate ? [] : localMatches.filter { !open.contains($0.url) },
                            title: \.title, url: \.url)
         // A site whose address starts with the text goes first, like the address bar's autocomplete.
         var top: [Item] = []
@@ -71,6 +82,7 @@ struct CommandField: View {
     }
 
     var body: some View {
+        let matches = matches
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 if editing || floating {
@@ -172,7 +184,13 @@ struct CommandField: View {
                 .padding([.horizontal, .bottom], 6)
             }
         }
-        .glassEffect(.regular, in: .rect(cornerRadius: (floating ? 24 : 12) * roundness, style: .continuous))
+        .background(.regularMaterial, in: .rect(cornerRadius: (floating ? 24 : 18) * roundness))
+        .overlay {
+            RoundedRectangle(cornerRadius: (floating ? 24 : 18) * roundness)
+                .strokeBorder(.primary.opacity(editing ? 0.16 : hovering ? 0.10 : 0.05), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(floating ? 0.16 : 0), radius: 20, y: 8)
         // Same width as the Essentials tiles below it.
         .onAppear { if editing { beginEditing() } else { showCurrent() } }
         .onChange(of: store.commandMode) { _, mode in
@@ -188,14 +206,28 @@ struct CommandField: View {
         }
         .onChange(of: store.selectedTab?.url) { if !editing { showCurrent() } }
         .onChange(of: text) { highlighted = 0 }
-        .task(id: editing ? text : "") {
+        .task(id: LocalQuery(text: editing ? text : nil,
+                             revision: editing && !store.isPrivate ? Library.shared.searchRevision : 0,
+                             isPrivate: store.isPrivate)) {
+            guard editing else { localMatches = []; return }
+            let query = text.trimmingCharacters(in: .whitespaces)
+            if store.isPrivate {
+                localMatches = []
+            } else {
+                let list = await Library.shared.search(query, limit: query.isEmpty ? 6 : 30)
+                guard !Task.isCancelled else { return }
+                localMatches = list
+                localQuery = query
+            }
+        }
+        .task(id: editing ? text : nil) {
+            let query = text.trimmingCharacters(in: .whitespaces)
             // Debounced: only once typing pauses, and never in private windows. Earlier answers stay
             // while the text still extends them; `matches` drops the ones that no longer fit.
-            guard editing, !store.isPrivate, !text.isEmpty else { suggestions = []; return }
+            guard editing, !store.isPrivate, !query.isEmpty else { suggestions = []; suggestionsQuery = ""; return }
             if !text.lowercased().hasPrefix(suggestionsQuery.lowercased()) { suggestions = [] }
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
-            let query = text.trimmingCharacters(in: .whitespaces)
             let list = await SearchSuggestions.fetch(query)
             if !Task.isCancelled { suggestions = list; suggestionsQuery = query }
         }
@@ -229,8 +261,9 @@ struct CommandField: View {
     }
 
     private func move(_ delta: Int) -> KeyPress.Result {
-        guard !matches.isEmpty else { return .ignored }
-        highlighted = min(matches.count, max(0, highlighted + delta))
+        let count = matches.count
+        guard count > 0 else { return .ignored }
+        highlighted = min(count, max(0, highlighted + delta))
         return .handled
     }
 
@@ -241,8 +274,9 @@ struct CommandField: View {
     }
 
     private func submit() {
-        if highlighted > 0, matches.indices.contains(highlighted - 1) {
-            open(matches[highlighted - 1])
+        let items = matches
+        if highlighted > 0, items.indices.contains(highlighted - 1) {
+            open(items[highlighted - 1])
         } else {
             store.submit(text)
         }

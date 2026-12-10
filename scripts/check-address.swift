@@ -53,6 +53,8 @@ func expect(_ input: String, _ expected: String, engine: SearchEngine? = nil) {
         precondition(CommandRanking.score("docs", title: "Home", url: URL(string: "https://docs.google.com")) == 100)
         precondition(CommandRanking.score("google", title: "Home", url: URL(string: "https://docs.google.com")) == 40)
         precondition(CommandRanking.score("  ", title: "x", url: nil) == nil)
+        precondition(CommandRanking.score("relatorio saude", title: "Relatório de Saúde", url: URL(string: "https://example.com")) == 50,
+                     "command search must match accents independently")
         // Google's chrome-client format: one site suggestion, query echo removed.
         let google = Data(#"["youtu",["youtube","https://www.youtube.com/","https://m.youtube.com/","youtu"],["","YouTube","",""],[],{"google:suggesttype":["QUERY","NAVIGATION","NAVIGATION","QUERY"]}]"#.utf8)
         let parsed = SearchSuggestions.parse(google, query: "youtu")

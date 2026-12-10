@@ -29,12 +29,16 @@ final class BrowserTab: Identifiable {
     var isAudible = false
     /// The web view currently lives in the floating picture-in-picture panel.
     var isPoppedOut = false
+    /// A video of this page sits in the system's picture-in-picture window, playing or paused.
+    var isInPictureInPicture = false
     /// Forces the host to reattach after a PiP round trip, even within one SwiftUI update.
     var viewAttachmentRevision = 0
 
     /// Background tabs that must keep running at full speed: calls and playing media. A web view
     /// removed from the window is treated by WebKit as hidden and gets throttled.
-    var keepsAlive: Bool { isLoaded && (isCapturing || isPlayingMedia) }
+    // ponytail: keep loaded meeting sites resident, including idle chats, until closed. Replace
+    // the host heuristic with call lifecycle detection before allowing silent calls to suspend.
+    var keepsAlive: Bool { isLoaded && (isCapturing || isPlayingMedia || isInPictureInPicture || isMeetingSite) }
 
     var isMeetingSite: Bool {
         guard let host = url?.host()?.lowercased() else { return false }
@@ -90,7 +94,7 @@ final class BrowserTab: Identifiable {
     func loadedWebView(configuration: WKWebViewConfiguration, delegate: WebViewDelegate) -> WKWebView {
         if let webView { return webView }
         let configuration = ExtensionManager.shared.webViewConfiguration(for: url) ?? configuration
-        let webView = LinkPreviewWebView(frame: .zero, configuration: configuration)
+        let webView = WKWebView(frame: .zero, configuration: configuration)
         attach(webView, delegate: delegate)
         // Load on a later turn so KVO changes don't land in the middle of a SwiftUI update, and only
         // once the Space's session cookies (logins) from the last run are back.
@@ -191,14 +195,24 @@ final class BrowserTab: Identifiable {
 
     /// Asks WebKit whether this page is playing media right now.
     func refreshMediaState() async {
-        guard let webView else { isPlayingMedia = false; isAudible = false; return }
+        guard let webView else { isPlayingMedia = false; isAudible = false; isInPictureInPicture = false; return }
         let playing = await webView.requestMediaPlaybackState() == .playing
         if playing != isPlayingMedia { isPlayingMedia = playing }
+        // A video paused in picture in picture is still on screen: its page must stay loaded.
+        let floating = await Self.hasPictureInPicture(webView)
+        if floating != isInPictureInPicture { isInPictureInPicture = floating }
         // WebKit's "playing" also covers muted autoplay clips (GitHub, news sites): the badge needs
         // a media element that is actually making sound. Spotify keeps its audio out of the page, so
         // its own play button tells.
         let audible = playing ? ((try? await webView.evaluateJavaScript(Self.audibleScript, in: nil, contentWorld: .defaultClient)) as? Bool ?? false) : false
         if audible != isAudible { isAudible = audible }
+    }
+
+    // ponytail: main-frame videos only. WebKit's private _isPictureInPictureActive reads false for a
+    // paused video, so it can't cover frames; inject into all frames if embedded players need this.
+    private static func hasPictureInPicture(_ webView: WKWebView) async -> Bool {
+        let script = "[...document.querySelectorAll('video')].some(v => v.webkitPresentationMode === 'picture-in-picture')"
+        return (try? await webView.evaluateJavaScript(script, in: nil, contentWorld: .defaultClient)) as? Bool ?? false
     }
 
     private static let audibleScript = """
@@ -251,6 +265,7 @@ final class BrowserTab: Identifiable {
         observations = []
         isCapturing = false
         isPlayingMedia = false
+        isInPictureInPicture = false
         if let webView { DeveloperTools.close(webView) }
         webView?.removeFromSuperview()
         pageView?.removeFromSuperview()

@@ -84,6 +84,40 @@ enum PageTools {
         }
     }
 
+    // MARK: Call diagnostics
+
+    /// Evidence for "I can't see the shared screen" (docs/teams-screen-sharing.md): run it while the
+    /// call is failing. Tells a missing video element from a live track that decodes no frames.
+    static func copyCallDiagnostics(_ tab: BrowserTab?) {
+        guard let tab, let webView = tab.webView else { return }
+        let script = """
+            JSON.stringify({
+              at: new Date().toISOString(), host: location.host, agent: navigator.userAgent,
+              visibility: document.visibilityState, focused: document.hasFocus(),
+              videos: [...document.querySelectorAll('video')].map(v => ({
+                size: v.videoWidth + 'x' + v.videoHeight, shown: v.clientWidth + 'x' + v.clientHeight,
+                paused: v.paused, readyState: v.readyState, error: v.error && v.error.message,
+                frames: v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality().totalVideoFrames : null,
+                dropped: v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality().droppedVideoFrames : null,
+                time: v.currentTime,
+                tracks: v.srcObject && v.srcObject.getTracks ? v.srcObject.getTracks().map(t => ({
+                  kind: t.kind, state: t.readyState, muted: t.muted, enabled: t.enabled, label: t.label,
+                  settings: t.getSettings ? t.getSettings() : null })) : null
+              }))
+            }, null, 2)
+            """
+        Task {
+            let page = (try? await webView.evaluateJavaScript(script, in: nil, contentWorld: .page)) as? String ?? "page did not answer"
+            let report = """
+                \(page)
+                tab: inWindow=\(webView.window != nil) poppedOut=\(tab.isPoppedOut) capturing=\(tab.isCapturing) \
+                playing=\(tab.isPlayingMedia) frame=\(Int(webView.frame.width))x\(Int(webView.frame.height))
+                """
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(report, forType: .string)
+        }
+    }
+
     // MARK: Share
 
     static func share(_ tab: BrowserTab?) {

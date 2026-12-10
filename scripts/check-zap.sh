@@ -8,7 +8,7 @@ dir="$(mktemp -d)"
 port=18931
 mkdir "$dir/site"
 echo '<!doctype html><title>Zap</title><main><p>keep</p><div class="ad">one</div><div class="ad">two</div></main>' > "$dir/site/index.html"
-/opt/homebrew/bin/python3 -m http.server $port --bind 127.0.0.1 --directory "$dir/site" >/dev/null 2>&1 &
+python3 -m http.server $port --bind 127.0.0.1 --directory "$dir/site" >/dev/null 2>&1 &
 server=$!
 trap 'kill $server; rm -rf "${dir:?}"' EXIT
 sleep 1

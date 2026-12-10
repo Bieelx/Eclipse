@@ -4,10 +4,11 @@ set -euo pipefail
 export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 cd "$(dirname "$0")/.."
 check_dir="$(mktemp -d)"
+app="${BROWSER_CHECK_APP:-build/DerivedData/Build/Products/Debug/Eclipse.app}"
 trap 'rm -rf "$check_dir"' EXIT
 open -n -W --env BROWSER_SESSION="$check_dir/session.json" \
     --env BROWSER_LINK_PREVIEW_CHECK="$check_dir/result.txt" \
-    build/DerivedData/Build/Products/Debug/Eclipse.app &
+    "$app" &
 launcher=$!
 for ((i=0; i<45; i++)); do
     if [[ -f "$check_dir/result.txt" ]]; then

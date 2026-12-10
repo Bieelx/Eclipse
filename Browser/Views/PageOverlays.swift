@@ -6,16 +6,17 @@ struct PageOverlays: View {
     @Environment(BrowserStore.self) private var store
     private var assistant: PageAssistant { .shared }
     private var translator: Translator { .shared }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 10) {
             if store.isFindBarVisible, let tab = store.linkPreview ?? store.selectedTab, tab.isLoaded {
                 FindBar(tab: tab)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
             if let id = assistant.tabID, id == store.selectedTab?.id {
                 AssistantPanel()
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
             }
             if translator.runningTabID == store.selectedTab?.id, translator.runningTabID != nil {
                 Notice(symbol: "translate", text: "Translating…", progress: true)

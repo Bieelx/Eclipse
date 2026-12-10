@@ -572,19 +572,25 @@ private struct SettingsPane: View {
                 ScrollView {
                     VStack(spacing: 2) {
                         // Spaces and Extensions have their own rail tabs.
-                        ForEach(SettingsSection.allCases.filter { $0 != .spaces && $0 != .extensions }) { section in
-                            LibraryRow(action: { withAnimation(Theme.motion) { open = section.rawValue } }) {
-                                Image(systemName: section.symbol)
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(section.color)
-                                    .frame(width: 26, height: 26)
-                                    .background(section.color.opacity(0.14), in: .rect(cornerRadius: 7))
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(section.title)
-                                    Text(section.subtitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                        ForEach(SettingsSection.groups.indices, id: \.self) { index in
+                            Text(SettingsSection.groups[index][0].group)
+                                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 8).padding(.top, index == 0 ? 8 : 20).padding(.bottom, 6)
+                            ForEach(SettingsSection.groups[index].filter { $0 != .spaces && $0 != .extensions }) { section in
+                                LibraryRow(action: { withAnimation(Theme.motion) { open = section.rawValue } }) {
+                                    Image(systemName: section.symbol)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(section.color)
+                                        .frame(width: 26, height: 26)
+                                        .background(section.color.opacity(0.14), in: .rect(cornerRadius: 7))
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(section.title)
+                                        Text(section.subtitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
                                 }
-                                Spacer(minLength: 0)
-                                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
                             }
                         }
                     }

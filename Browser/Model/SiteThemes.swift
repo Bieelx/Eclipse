@@ -47,7 +47,7 @@ nonisolated enum SiteThemes {
         var names: [String] = []
         if library.website["\(bare).css"] != nil { names.append("\(bare).css") }
         let labels = bare.split(separator: ".")
-        for i in 0..<labels.count - 1 {
+        for i in labels.indices.dropLast() {
             let parent = labels[i...].joined(separator: ".")
             if library.website["+\(parent).css"] != nil { names.append("+\(parent).css") }
         }

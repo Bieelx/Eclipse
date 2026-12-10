@@ -63,7 +63,14 @@ final class PopOutPlayer: NSObject, NSWindowDelegate {
     if (!v.webkitSupportsPresentationMode || !v.webkitSupportsPresentationMode('picture-in-picture')) return 'unsupported';
     const on = v.webkitPresentationMode === 'picture-in-picture';
     const want = enter === null ? !on : enter;
-    if (want !== on) v.webkitSetPresentationMode(want ? 'picture-in-picture' : 'inline');
+    if (want === on) return want ? 'on' : 'off';
+    const target = want ? 'picture-in-picture' : 'inline';
+    v.webkitSetPresentationMode(target);
+    // WebKit can drop the request without an error: report what happened, so a refused pop-out
+    // falls back to the panel instead of leaving no player at all.
+    const deadline = Date.now() + 1500;
+    while (v.webkitPresentationMode !== target && Date.now() < deadline) await new Promise(r => setTimeout(r, 50));
+    if (v.webkitPresentationMode !== target) return want ? 'unsupported' : 'on';
     return want ? 'on' : 'off';
     """
 

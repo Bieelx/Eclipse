@@ -3,7 +3,7 @@ import Observation
 import WebKit
 
 /// What a music or video site in another tab is playing, for the sidebar's mini player (like Zen's).
-/// Only media sites count: a call in Teams or Meet also "plays media" but isn't something to control here.
+/// Calls don't count: Teams or Meet also "play media" but aren't something to control here.
 @Observable
 final class NowPlaying {
     static let shared = NowPlaying()
@@ -43,7 +43,11 @@ final class NowPlaying {
     func update(_ store: BrowserStore) async {
         if let dismissed, let tab = store.spaces.lazy.flatMap(\.allTabs).first(where: { $0.id == dismissed.id }),
            tab.isPlayingMedia, Date().timeIntervalSince(dismissed.at) > 2 { self.dismissed = nil }
-        let tabs = store.spaces.flatMap(\.allTabs).filter { $0.isLoaded && Self.isMediaSite($0.url) && $0.id != dismissed?.id }
+        // Known media sites, plus any other page making sound (courses, streams); never calls.
+        let tabs = store.spaces.flatMap(\.allTabs).filter {
+            $0.isLoaded && $0.id != dismissed?.id
+                && (Self.isMediaSite($0.url) || $0.id == tabID || ($0.isAudible && !$0.isMeetingSite))
+        }
         let current = tabs.first { $0.id == tabID }
         let tab = tabs.first { $0.isPlayingMedia && $0.id != tabID } ?? current ?? tabs.first(where: \.isPlayingMedia)
         guard let tab, let webView = tab.webView else { tabID = nil; info = nil; return }
