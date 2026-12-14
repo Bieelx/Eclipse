@@ -14,9 +14,25 @@ final class SessionCookies: NSObject, WKHTTPCookieStoreObserver {
         await mirror.restore?.value
     }
 
+    /// Capture even changes whose WebKit notification has not arrived at quit.
+    static func flushOnQuit() async {
+        for mirror in mirrors.values {
+            await mirror.restore?.value
+            guard mirrors[mirror.id] === mirror else { continue }
+            mirror.cookieStore.remove(mirror)
+            mirror.saveTask?.cancel()
+            await mirror.save()
+            mirrors[mirror.id] = nil
+        }
+    }
+
     /// Deletes the saved copy, e.g. when the Space or its website data goes away.
     static func forget(_ id: UUID, dropMirror: Bool = false) {
-        if dropMirror { mirrors[id] = nil }
+        mirrors[id]?.saveTask?.cancel()
+        if dropMirror, let mirror = mirrors.removeValue(forKey: id) {
+            mirror.restore?.cancel()
+            mirror.cookieStore.remove(mirror)
+        }
         try? FileManager.default.removeItem(at: file(id))
     }
 
@@ -35,7 +51,11 @@ final class SessionCookies: NSObject, WKHTTPCookieStoreObserver {
         self.cookieStore = cookieStore
         super.init()
         restore = Task {
-            for cookie in load() { await cookieStore.setCookie(cookie) }
+            for cookie in load() {
+                guard !Task.isCancelled else { return }
+                await cookieStore.setCookie(cookie)
+            }
+            guard !Task.isCancelled else { return }
             cookieStore.add(self) // only now, so restoring doesn't trigger a save
         }
     }
@@ -56,6 +76,7 @@ final class SessionCookies: NSObject, WKHTTPCookieStoreObserver {
     private func save() async {
         guard SecureStorage.isAvailable else { return } // locked this run: keep the saved copy as is
         let cookies = await cookieStore.allCookies().filter(\.isSessionOnly)
+        guard !Task.isCancelled, Self.mirrors[id] === self else { return }
         let url = Self.file(id)
         guard !cookies.isEmpty else { try? FileManager.default.removeItem(at: url); return }
         // Only plist-safe values; WebKit's properties are strings, numbers, dates and bools.

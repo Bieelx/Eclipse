@@ -96,8 +96,35 @@ enum InteractionCheck {
             meeting.url = URL(string: "https://teams.microsoft.com.example.org/")
             if meeting.keepsAlive { failures.append("lookalike meeting host kept alive") }
 
+            // Simulate a quick quit and WebKit discarding session cookies between launches.
+            let dataStore = store.activeSpace.configuration.websiteDataStore
+            let cookies = dataStore.httpCookieStore
+            let cookie = HTTPCookie(properties: [.domain: "login.example.test", .path: "/",
+                                                 .name: "session", .value: "synthetic", .secure: "TRUE"])!
+            await SessionCookies.ready(dataStore)
+            await cookies.setCookie(cookie)
+            await SessionCookies.flushOnQuit()
+            await cookies.deleteCookie(cookie)
+            let blank = BrowserTab(url: nil)
+            let view = blank.loadedWebView(configuration: store.activeSpace.configuration, delegate: store.delegate)
+            blank.load(URL(string: "about:blank")!)
+            for _ in 0..<40 {
+                if view.url != nil && !view.isLoading { break }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            let restored = await cookies.allCookies().first { $0.domain == cookie.domain && $0.name == cookie.name }
+            if restored?.value != cookie.value || restored?.isSecure != true {
+                failures.append("blank tab lost session after quick quit")
+            }
+            if let restored { await cookies.deleteCookie(restored) }
+            await SessionCookies.flushOnQuit()
+            await SessionCookies.ready(dataStore)
+            if await cookies.allCookies().contains(where: { $0.domain == cookie.domain && $0.name == cookie.name }) {
+                failures.append("signed-out session restored")
+            }
+
             let result = failures.isEmpty
-                ? "PASS: 20,000-entry search (cold: \(searchDuration), worst warm: \(warmDuration)); main actor heartbeat; ranking before limits; accents; frequency/recency; cancellation; index invalidation; meetings"
+                ? "PASS: 20,000-entry search (cold: \(searchDuration), worst warm: \(warmDuration)); main actor heartbeat; ranking before limits; accents; frequency/recency; cancellation; index invalidation; meetings; session restore and sign-out"
                 : "FAIL: " + failures.joined(separator: "; ") + "; cold: \(searchDuration); worst warm: \(warmDuration)"
             try? result.write(toFile: report, atomically: true, encoding: .utf8)
             NSApp.terminate(nil)

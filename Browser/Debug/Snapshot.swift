@@ -17,7 +17,7 @@ enum Snapshot {
             }
             var failures: [String] = []
             if !SiteThemes.files(for: "").isEmpty { failures.append("hostless page received a site theme") }
-            func hasNativeBackdrop(_ view: NSView) -> Bool {
+            @MainActor func hasNativeBackdrop(_ view: NSView) -> Bool {
                 if let effect = view as? NSVisualEffectView,
                    effect.blendingMode == .behindWindow,
                    effect.material == .sidebar || effect.material == .windowBackground { return true }
@@ -241,8 +241,58 @@ enum Snapshot {
         store.closeUnpinnedTabs(in: space, matching: Set(space.tabs.map(\.id)))
         store.closeUnpinnedTabs(in: space, matching: [])
         if !space.tabs.isEmpty || space.selectedTabID != pin.id { failures.append("empty sweep or pinned selection") }
+
+        let imported = Space(state: SpaceState(other), isPrivate: store.isPrivate)
+        if imported.configuration.websiteDataStore.isPersistent || imported.configuration.webExtensionController != nil {
+            failures.append("imported private Space has persistent storage or extensions")
+        }
+        let folder = space.folders[0]
+        let foreign = TabFolder(name: "Other Space")
+        other.folders.append(foreign)
+        store.move(folder, into: foreign)
+        if space.folders.first !== folder || !foreign.folders.isEmpty { failures.append("folder crossed Spaces") }
+
+        let page = URL(string: "https://example.test/start")!
+        let regular = BrowserTab(url: page)
+        store.insert(regular, after: nil, select: true)
+        let local = TabFolder(name: "Local")
+        space.folders.append(local)
+        store.place(regular, in: local)
+        regular.url = URL(string: "https://example.test/other")
+        store.close(regular)
+        if regular.url != page { failures.append("folder pin lost original URL") }
+
+        store.select(pin)
+        store.openInSplit(essential)
+        store.close(essential)
+        if store.splitTabIDs[space.id] != nil { failures.append("unloaded pin still in split") }
+        store.openInSplit(essential)
+        store.select(essential)
+        if store.splitTab(in: space) !== pin { failures.append("selecting right pane lost left pane") }
+        store.openInSplit(pin)
+        store.close(essential)
+        if store.selectedTab !== pin || store.splitTabIDs[space.id] != nil { failures.append("lost surviving pane") }
+
+        store.select(pin)
+        store.openInSplit(regular)
+        store.openLinkPreview(page, from: regular)
+        store.move(regular, to: other)
+        if store.linkPreview != nil || store.splitTabIDs[space.id] != nil { failures.append("moved tab left preview or split") }
+
+        let rows = (0..<3).map { BrowserTab(url: page, title: "Row \($0)") }
+        space.tabs = rows
+        store.select(rows[1])
+        store.openInSplit(rows[1])
+        if store.splitTab(in: space) !== rows[2] { failures.append("split ignored next tab") }
+        let popup = BrowserTab(url: page)
+        popup.openerID = rows[1].id
+        store.insert(popup, after: rows[1], select: true)
+        store.close(popup)
+        if store.selectedTab !== rows[1] || store.splitTab(in: space) !== rows[2] {
+            failures.append("popup did not restore opener and split")
+        }
         let result = failures.isEmpty
-            ? "PASS: sweep closes regular tabs, unloads pages, clears split, preserves pins/folders/Spaces/new tabs, and supports reopen"
+            ? "PASS: sweep closes regular tabs, unloads pages, clears split, preserves pins/folders/Spaces/new tabs, supports reopen, isolates private imports, and preserves folder and split state"
             : "FAIL: " + failures.joined(separator: "; ")
         try? result.write(toFile: report, atomically: true, encoding: .utf8)
         NSApp.terminate(nil)
@@ -405,7 +455,66 @@ enum Snapshot {
         UserDefaults.standard.setVolatileDomain(values, forName: UserDefaults.argumentDomain)
     }
 
+    // Exercise the native viewer's Save action with a local PDF and a disposable download folder.
+    private static func checkPDF(report: String) async {
+        var result = "FAIL: PDF toolbar unavailable"
+        defer {
+            try? result.write(toFile: report, atomically: true, encoding: .utf8)
+            NSApp.terminate(nil)
+        }
+        guard let store = PopOutPlayer.debugStore else { return }
+        let folder = SessionFile.url.deletingLastPathComponent()
+        let defaults = UserDefaults.standard
+        let previous = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        defaults.setVolatileDomain([BrowserSettings.downloadFolderKey: folder.path,
+                                    Downloads.askWhereToSaveKey: false], forName: UserDefaults.argumentDomain)
+        defer { defaults.setVolatileDomain(previous, forName: UserDefaults.argumentDomain) }
+        guard BrowserSettings.downloadFolder.path == folder.path,
+              !defaults.bool(forKey: Downloads.askWhereToSaveKey) else { return }
+        let source = folder.appending(path: "sample.pdf")
+        let label = NSTextField(labelWithString: "Eclipse PDF test")
+        label.sizeToFit()
+        let pdf = label.dataWithPDF(inside: label.bounds)
+        do { try pdf.write(to: source, options: .withoutOverwriting) }
+        catch { result = "FAIL: PDF fixture failed"; return }
+        let tab = BrowserTab(url: source)
+        store.commandMode = nil
+        store.insert(tab, after: nil, select: true)
+        let webView = tab.loadedWebView(configuration: store.activeSpace.configuration, delegate: store.delegate)
+        let save = NSSelectorFromString("saveAction")
+        @MainActor func toolbar(_ view: NSView) -> NSView? {
+            if String(describing: type(of: view)).contains("PDFHUD"), view.responds(to: save) { return view }
+            for child in view.subviews {
+                if let found = toolbar(child) { return found }
+            }
+            return nil
+        }
+        for _ in 0..<80 {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard let hud = toolbar(webView), !webView.isLoading else { continue }
+            _ = hud.perform(save)
+            result = "FAIL: PDF toolbar did not save"
+            break
+        }
+        for _ in 0..<50 {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard let item = Downloads.shared.items.first else { continue }
+            guard item.state == .finished, item.filename == "sample 2.pdf",
+                  (try? Data(contentsOf: item.destination)) == pdf, (try? Data(contentsOf: source)) == pdf
+            else { result = "FAIL: PDF bytes or destination changed"; return }
+            result = "PASS: native PDF download, original bytes, duplicate name and download history"
+            return
+        }
+    }
+
     static func scheduleIfRequested() {
+        if let report = ProcessInfo.processInfo.environment["BROWSER_PDF_CHECK"], SecureStorage.isTestRun {
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                await checkPDF(report: report)
+            }
+            return
+        }
         if let report = ProcessInfo.processInfo.environment["BROWSER_TRANSFER_CHECK"], SecureStorage.isTestRun {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { TransferCheck.run(report: report) }
         }

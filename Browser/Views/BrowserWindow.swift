@@ -107,10 +107,9 @@ struct BrowserWindow: View {
                     .opacity(Theme.backdropTintOpacity(transparency, dark: chrome == .dark, space: store.activeSpace))
             }
             .environment(\.colorScheme, chrome)
-            .clipShape(Theme.windowShape(roundness))
             .animation(Theme.fade, value: store.activeSpace.themeKey)
         }
-        .clipShape(Theme.windowShape(roundness))
+        // AppKit clips the outer frame. A second radius exposes the desktop inside its outline.
         .ignoresSafeArea()
         .environment(\.roundness, roundness)
         .opacity(appeared ? 1 : 0.9)

@@ -143,14 +143,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if response != .alertFirstButtonReturn { return .terminateCancel }
         }
-        guard BrowserSettings.clearDataOnQuit else { return .terminateNow }
+        let clearData = BrowserSettings.clearDataOnQuit
         var replied = false
         func finish() {
             guard !replied else { return }
             replied = true
             sender.reply(toApplicationShouldTerminate: true)
         }
-        Task { await BrowserSettings.clearAllWebsiteData(); finish() }
+        Task {
+            if clearData { await BrowserSettings.clearAllWebsiteData() }
+            else { await SessionCookies.flushOnQuit() }
+            finish()
+        }
         // Never let a stuck WebKit call keep the app from quitting.
         Task { try? await Task.sleep(for: .seconds(5)); finish() }
         return .terminateLater

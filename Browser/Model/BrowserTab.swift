@@ -96,16 +96,7 @@ final class BrowserTab: Identifiable {
         let configuration = ExtensionManager.shared.webViewConfiguration(for: url) ?? configuration
         let webView = WKWebView(frame: .zero, configuration: configuration)
         attach(webView, delegate: delegate)
-        // Load on a later turn so KVO changes don't land in the middle of a SwiftUI update, and only
-        // once the Space's session cookies (logins) from the last run are back.
-        if let url {
-            Task {
-                await SessionCookies.ready(configuration.websiteDataStore)
-                await TrackerBlocker.shared.prepare()
-                guard self.webView === webView else { return }
-                Self.load(url, in: webView)
-            }
-        }
+        if let url { loadWhenReady(url, in: webView) }
         return webView
     }
 
@@ -225,7 +216,17 @@ final class BrowserTab: Identifiable {
 
     func load(_ url: URL) {
         self.url = url
-        if let webView { Self.load(url, in: webView) }
+        if let webView { loadWhenReady(url, in: webView) }
+    }
+
+    // Blank tabs get their first URL from submit(). Both paths must wait for the same cookies.
+    private func loadWhenReady(_ url: URL, in webView: WKWebView) {
+        Task {
+            await SessionCookies.ready(webView.configuration.websiteDataStore)
+            await TrackerBlocker.shared.prepare()
+            guard self.webView === webView, self.url == url else { return }
+            Self.load(url, in: webView)
+        }
     }
 
     /// Local files need read access to their folder (images, styles next to an .html file).

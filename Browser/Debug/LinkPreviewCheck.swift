@@ -10,7 +10,7 @@ enum LinkPreviewCheck {
             let defaults = UserDefaults.standard
             let saved = defaults.object(forKey: LinkPreviewGesture.excludedHostsKey)
             defaults.set([], forKey: LinkPreviewGesture.excludedHostsKey)
-            func restoreDefaults() {
+            @MainActor func restoreDefaults() {
                 if let saved { defaults.set(saved, forKey: LinkPreviewGesture.excludedHostsKey) }
                 else { defaults.removeObject(forKey: LinkPreviewGesture.excludedHostsKey) }
             }
@@ -48,8 +48,13 @@ enum LinkPreviewCheck {
             window.makeKeyAndOrderFront(nil)
             window.makeFirstResponder(webView)
             await pause(300)
+            for _ in 0..<10 where !window.isKeyWindow {
+                NSApp.activate()
+                window.makeKeyAndOrderFront(nil)
+                await pause(150)
+            }
             check(window.isKeyWindow, "test window did not become key")
-            func event(_ type: NSEvent.EventType, offset: CGFloat = 0, modifiers: NSEvent.ModifierFlags = []) {
+            @MainActor func event(_ type: NSEvent.EventType, offset: CGFloat = 0, modifiers: NSEvent.ModifierFlags = []) {
                 let local = NSPoint(x: 100 + offset, y: webView.isFlipped ? 100 : webView.bounds.height - 100)
                 let point = webView.convert(local, to: nil)
                 guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: modifiers,

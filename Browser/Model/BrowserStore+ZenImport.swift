@@ -9,7 +9,7 @@ extension BrowserStore {
             do {
                 let result = try await Task.detached { try ZenImport.load(profile: profile) }.value
                 // Tabs arrive without web views; each loads the first time it is shown.
-                spaces.append(contentsOf: result.spaces.map(Space.init(state:)))
+                spaces.append(contentsOf: result.spaces.map { Space(state: $0, isPrivate: isPrivate) })
                 showZenSummary(result.summary, zenRunning: zenRunning)
             } catch {
                 let alert = NSAlert()

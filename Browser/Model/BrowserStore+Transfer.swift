@@ -41,7 +41,7 @@ extension BrowserStore {
             // No await: normal saves cannot interleave with journal/commit or memory application.
             try TransferTransaction.commit(sealed, in: SessionFile.url.deletingLastPathComponent())
             if let vault { Passwords.shared.acceptTransfer(vault.credentials) }
-            for state in session.spaces.dropFirst(spaces.count) { spaces.append(Space(state: state)) }
+            for state in session.spaces.dropFirst(spaces.count) { spaces.append(Space(state: state, isPrivate: isPrivate)) }
             save()
             return vault?.conflicts ?? 0
         }

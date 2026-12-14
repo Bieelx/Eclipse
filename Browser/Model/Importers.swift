@@ -333,8 +333,7 @@ extension BrowserStore {
         state.tabs = fresh(state.tabs)
         state.folders = state.folders.map(fresh)
         state.selectedTabID = nil
-        let space = Space(state: state)
-        space.isPrivate = isPrivate
+        let space = Space(state: state, isPrivate: isPrivate)
         spaces.append(space)
         switchSpace(to: space)
     }

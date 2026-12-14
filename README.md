@@ -6,7 +6,7 @@ Navegador nativo para macOS, escrito em Swift e SwiftUI, com WebKit do sistema. 
 
 ## Estado do projeto
 
-Versão configurada: **0.10.0**. Target e scheme principais: `Browser`. Aplicativo gerado: `Eclipse.app`. Deployment target: **macOS 26.0**; Swift **6.0**.
+Versão configurada: **0.10.1**. Target e scheme principais: `Browser`. Aplicativo gerado: `Eclipse.app`. Deployment target: **macOS 26.0**; Swift **6.0**.
 
 O código já ultrapassou o MVP inicial: inclui biblioteca, histórico, favoritos, janelas privadas, split view, gerenciador próprio de senhas e extensões. Presença no código não significa validação completa em uso real. Não há integração com Senhas da Apple: o macOS reserva isso a navegadores aprovados pela Apple. Passkeys funcionam por um autenticador próprio (`Passkeys.swift`): Touch ID, chaves P-256 no keychain de login, sem sincronização.
 

@@ -44,11 +44,12 @@ extension TabFolder {
 }
 
 extension Space {
-    convenience init(state: SpaceState) {
+    convenience init(state: SpaceState, isPrivate: Bool) {
         self.init(id: state.id, name: state.name, hue: state.hue, color: state.color,
                   essentials: state.essentials.map(BrowserTab.init(pinned:)),
                   folders: state.folders.map(TabFolder.init(state:)),
                   pinnedTabs: state.pinned.map(BrowserTab.init(pinned:)),
                   tabs: state.tabs.map(BrowserTab.init(state:)), selectedTabID: state.selectedTabID)
+        self.isPrivate = isPrivate
     }
 }

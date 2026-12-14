@@ -1,5 +1,6 @@
 import AppKit
 import WebKit
+import UniformTypeIdentifiers
 
 /// Shared WebKit delegate for every tab: popups, modifier-clicks, file pickers and JS panels.
 final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
@@ -211,6 +212,16 @@ final class WebViewDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         navigationResponse.canShowMIMEType ? .allow : .download
     }
 
+    // The native PDF toolbar delivers the loaded document through this WebKit SPI, not WKDownload.
+    @objc(_webView:saveDataToFile:suggestedFilename:mimeType:originatingURL:)
+    func savePDF(_ webView: WKWebView, data: Data, filename: String, mimeType: String, source: URL?) {
+        guard mimeType.lowercased() == "application/pdf" else { return }
+        let name = filename.lowercased().hasSuffix(".pdf") ? filename : filename + ".pdf"
+        let page = webView.url
+        let window = webView.window
+        Task { await Downloads.shared.savePDF(data, name: name, source: source, page: page, window: window) }
+    }
+
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
         download.delegate = Downloads.shared
     }
@@ -350,13 +361,45 @@ final class Downloads: NSObject, WKDownloadDelegate {
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String) async -> URL? {
+        guard let (item, _) = await reserve(suggestedFilename, window: download.webView?.window) else { return nil }
+        if let webView = download.webView { resumer = webView }
+        active[ObjectIdentifier(download)] = (item, download)
+        startTicker()
+        record(item)
+        return item.destination
+    }
+
+    func savePDF(_ data: Data, name: String, source: URL?, page: URL?, window: NSWindow?) async {
+        guard let (item, confirmed) = await reserve(name, window: window, pdf: true) else { return }
+        let url = item.destination
+        defer { reserved.remove(url.path) }
+        do {
+            let options: Data.WritingOptions = confirmed ? .atomic : .withoutOverwriting
+            try await Task.detached(priority: .userInitiated) {
+                try data.write(to: url, options: options)
+            }.value
+            Self.quarantine(url, from: source, page: page)
+            item.received = Int64(data.count)
+            item.total = item.received
+            item.state = .finished
+            NSSound(named: "Glass")?.play()
+        } catch {
+            item.state = .failed
+            NSAlert(error: error).runModal()
+        }
+        record(item)
+    }
+
+    private func reserve(_ suggestedFilename: String, window: NSWindow?, pdf: Bool = false) async -> (DownloadItem, Bool)? {
         let askWhereToSave = UserDefaults.standard.bool(forKey: Self.askWhereToSaveKey)
         let destinationURL: URL
         if askWhereToSave {
             let panel = NSSavePanel()
             panel.nameFieldStringValue = Self.safeFilename(suggestedFilename)
             panel.canCreateDirectories = true
-            let window = download.webView?.window ?? NSApp.keyWindow ?? NSApp.mainWindow
+            panel.directoryURL = BrowserSettings.downloadFolder
+            if pdf { panel.allowedContentTypes = [.pdf] }
+            let window = window ?? NSApp.keyWindow ?? NSApp.mainWindow
             let modalResponse: NSApplication.ModalResponse
             if let window {
                 modalResponse = await panel.beginSheetModal(for: window)
@@ -379,14 +422,14 @@ final class Downloads: NSObject, WKDownloadDelegate {
         reserved.insert(destinationURL.path)
 
         let item = DownloadItem(filename: destinationURL.lastPathComponent, destination: destinationURL)
-        if let webView = download.webView { resumer = webView }
-        active[ObjectIdentifier(download)] = (item, download)
-        startTicker()
+        return (item, askWhereToSave)
+    }
+
+    private func record(_ item: DownloadItem) {
         items.insert(item, at: 0)
         // Forget the oldest settled entries past the limit; running ones always stay.
         let settled = items.filter { $0.state != .running }.dropFirst(Self.limit).map(\.id)
         items.removeAll { settled.contains($0.id) }
-        return destinationURL
     }
 
     func downloadDidFinish(_ download: WKDownload) {

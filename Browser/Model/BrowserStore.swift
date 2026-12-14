@@ -78,9 +78,7 @@ final class BrowserStore {
         let session = session ?? .fresh
         self.isPrivate = isPrivate
         self.persistsSession = persistsSession
-        let restored = session.spaces.map(Space.init(state:))
-        for space in restored { space.isPrivate = isPrivate }
-        spaces = restored
+        spaces = session.spaces.map { Space(state: $0, isPrivate: isPrivate) }
         activeSpaceID = session.activeSpaceID
         isSidebarVisible = session.sidebarVisible
         if !spaces.contains(where: { $0.id == activeSpaceID }) { activeSpaceID = spaces[0].id }
@@ -163,6 +161,7 @@ final class BrowserStore {
             leaving.lastActive = Date() // idle time counts from when the user left it
             Task { await leaving.refreshMediaState() }
         }
+        if splitTabIDs[space.id] == tab.id { splitTabIDs[space.id] = space.selectedTabID }
         space.selectedTabID = tab.id
         tab.lastActive = Date()
     }
@@ -177,8 +176,14 @@ final class BrowserStore {
 
     func close(_ tab: BrowserTab) {
         if tab === linkPreview { closeLinkPreview(); return }
-        if tab.id == linkPreviewSourceID { closeLinkPreview() }
         guard let space = space(of: tab) else { return }
+        // Closing a sign-in popup restores its opener, even when another pane is visible.
+        if space.selectedTabID == tab.id, let opener = tab.openerID,
+           space.allTabs.contains(where: { $0.id == opener }) {
+            space.selectedTabID = opener
+            if splitTabIDs[space.id] == opener { splitTabIDs[space.id] = nil }
+        }
+        removeFromView(tab, in: space)
         if space.section(of: tab) != .tabs {
             // Closing an Essential or pinned tab only unloads it and sends it back to its pinned page.
             tab.unload()
@@ -191,12 +196,8 @@ final class BrowserStore {
         if recentlyClosed.count > 50 { recentlyClosed.removeFirst() }
         space.tabs.remove(at: i)
         tab.unload()
-        if splitTabIDs[space.id] == tab.id { splitTabIDs[space.id] = nil }
         if space.selectedTabID == tab.id {
-            // A closing popup (e.g. a sign-in window) hands focus back to the page that opened it.
-            let opener = space.allTabs.first { $0.id == tab.openerID }
-            let neighbor = space.tabs.indices.contains(i) ? space.tabs[i] : space.tabs.last
-            space.selectedTabID = (opener ?? neighbor)?.id
+            space.selectedTabID = (space.tabs.indices.contains(i) ? space.tabs[i] : space.tabs.last)?.id
         }
     }
 
@@ -269,12 +270,14 @@ final class BrowserStore {
 
     /// Moves a tab to another Space's regular tabs. Its page reloads there: Spaces don't share logins.
     func move(_ tab: BrowserTab, to target: Space) {
-        guard let source = space(of: tab), source.id != target.id else { return }
+        guard let source = space(of: tab), source !== target, spaces.contains(where: { $0 === target }) else { return }
+        removeFromView(tab, in: source)
         withAnimation(Theme.motion) {
             detach(tab, from: source)
             if source.selectedTabID == tab.id { source.selectedTabID = source.tabs.first?.id }
             tab.unload()
             tab.pinnedURL = nil
+            tab.openerID = nil
             target.tabs.insert(tab, at: 0)
         }
     }
@@ -314,14 +317,26 @@ final class BrowserStore {
         return space.allTabs.first { $0.id == id }
     }
 
-    /// Shows `tab` beside the selected tab; the selected one stays on the left.
+    /// Closing or moving either pane leaves the surviving tab visible.
+    private func removeFromView(_ tab: BrowserTab, in space: Space) {
+        if tab.id == linkPreviewSourceID { closeLinkPreview() }
+        guard let right = splitTabIDs[space.id] else { return }
+        if right == tab.id {
+            splitTabIDs[space.id] = nil
+        } else if space.selectedTabID == tab.id {
+            space.selectedTabID = right
+            splitTabIDs[space.id] = nil
+        }
+    }
+
+    /// Split with the next sidebar tab, wrapping at the end.
     func openInSplit(_ tab: BrowserTab) {
         guard let space = space(of: tab) else { return }
-        if space.selectedTabID == tab.id || space.selectedTab == nil {
-            // Pair the tab with a fresh one instead of with itself.
-            let other = space.tabs.first { $0.id != tab.id }
-            guard let other else { return }
-            splitTabIDs[space.id] = other.id
+        if space.selectedTab == nil { select(tab) }
+        if space.selectedTabID == tab.id {
+            let tabs = space.allTabs
+            guard tabs.count > 1, let index = tabs.firstIndex(where: { $0 === tab }) else { return }
+            splitTabIDs[space.id] = tabs[(index + 1) % tabs.count].id
         } else {
             splitTabIDs[space.id] = tab.id
         }
@@ -329,11 +344,8 @@ final class BrowserStore {
 
     func closeSplit() { splitTabIDs[activeSpaceID] = nil }
 
-    /// Swaps the panes: the tab on the right becomes the selected one.
     func focusSplit() {
-        guard let right = splitTab(in: activeSpace), let left = selectedTab else { return }
-        splitTabIDs[activeSpaceID] = left.id
-        select(right)
+        if let right = splitTab(in: activeSpace) { select(right) }
     }
 
     private func detach(_ tab: BrowserTab, from space: Space) {
@@ -348,6 +360,7 @@ final class BrowserStore {
         guard let space = space(of: tab), space.allFolders.contains(where: { $0.id == folder.id }) else { return }
         withAnimation(Theme.motion) {
             detach(tab, from: space)
+            tab.pinnedURL = tab.pinnedURL ?? tab.url
             folder.tabs.append(tab)
             folder.isOpen = true
         }
@@ -386,8 +399,8 @@ final class BrowserStore {
     /// Moves a folder into another one (nil = top level). Refuses to nest a folder inside itself.
     func move(_ folder: TabFolder, into target: TabFolder?) {
         guard let space = spaces.first(where: { s in s.allFolders.contains { $0.id == folder.id } }),
-              target.map({ t in !folder.allFolders.contains { $0.id == t.id } }) ?? true,
-              space.parent(of: folder)?.id != target?.id || (target == nil && space.parent(of: folder) != nil)
+              target.map({ t in space.allFolders.contains { $0 === t } && !folder.allFolders.contains { $0 === t } }) ?? true,
+              space.parent(of: folder) !== target
         else { return }
         withAnimation(Theme.motion) {
             if let parent = space.parent(of: folder) {
@@ -471,6 +484,7 @@ final class BrowserStore {
         guard spaces.count > 1, let i = spaces.firstIndex(where: { $0.id == space.id }) else { return }
         if space.id == activeSpaceID { switchSpace(to: spaces[i == 0 ? 1 : i - 1]) }
         space.allTabs.forEach { $0.unload() }
+        splitTabIDs[space.id] = nil
         spaces.remove(at: i)
         recentlyClosed.removeAll { $0.spaceID == space.id }
         let id = space.id
